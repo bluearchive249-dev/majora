@@ -75,7 +75,7 @@ jobs:
         retention-days: 3
 
   build-macos:
-    if: github.ref_name != 'ganondorf' # (Play as Ganondorf builds: Windows only, for the author's own computer)
+    if: github.ref_name != 'ganondorf' && github.ref_name != 'gdf-sym' # (Play as Ganondorf builds: Windows only, for the author's own computer)
     needs: generate-2ship-otr
     runs-on: macos-14
     steps:
@@ -118,7 +118,7 @@ jobs:
           readme.txt
 
   build-linux:
-    if: github.ref_name != 'ganondorf'
+    if: github.ref_name != 'ganondorf' && github.ref_name != 'gdf-sym'
     needs: generate-2ship-otr
     runs-on: ubuntu-22.04
     steps:
@@ -282,11 +282,19 @@ jobs:
     # Play as Ganondorf: the build as a release asset too (prerelease "gdf-build"), where it can be fetched by its
     # author's tools without the artifact storage
     - name: Publish Play as Ganondorf build
-      if: github.ref_name == 'ganondorf'
+      if: github.ref_name == 'ganondorf' || github.ref_name == 'gdf-sym'
       env:
         GH_TOKEN: ${{ github.token }}
       shell: bash
       run: |
+        T=gdf-build; [ "$GITHUB_REF_NAME" = gdf-sym ] && T=gdf-sym
+        gh release view $T --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create $T --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Play as Ganondorf build ($T)" --notes "Private test build (Windows)."
+        PDB=$(find build-windows x64 -name 2ship.pdb 2>/dev/null | head -1); echo "pdb: $PDB"
+        [ -n "$PDB" ] && (cd "$(dirname "$PDB")" && 7z a -tzip "$GITHUB_WORKSPACE/_packages/2ship-pdb.zip" 2ship.pdb >/dev/null) && \
+          gh release upload $T _packages/2ship-pdb.zip --repo "$GITHUB_REPOSITORY" --clobber
+        [ "$T" = gdf-sym ] && exit 0
         gh release view gdf-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
           gh release create gdf-build --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
             --title "Play as Ganondorf build" --notes "Private test build (Windows)."
