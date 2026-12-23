@@ -127,6 +127,17 @@ typedef struct EnDoor {
     /* 0x1A7 */ s8 openTimer; // For how long the door will be open. positive/negative means the opening direction. It is meant to be used only by ENDOOR_TYPE_SCHEDULE, and set by schedule actors. See EnDoor_OpenScheduleActor.
     /* 0x1A8 */ Vec3s limbTable[DOOR_LIMB_MAX];
     /* 0x1C8 */ EnDoorActionFunc actionFunc;
+    // 2S2H "Play as Ganondorf": he kicks doors off their hinges (EnDoor_GanondorfKick)
+    u8 gdfKickState; // 0 none, 1 flying, 2 lying on the floor
+    Vec3s gdfClosedJoints[DOOR_LIMB_MAX];
+    Vec3f gdfFlyPos;
+    Vec3f gdfFlyVel;
+    s16 gdfFlyYaw;
+    s16 gdfFlyPitch;
+    s16 gdfFlyDir; // +1 / -1: which way the panel falls
 } EnDoor;
+
+// 2S2H "Play as Ganondorf": a door he kicked open when it wouldn't open (locked, or closed at this hour)
+void EnDoor_GdfKickOpen(Actor* thisx, PlayState* play);
 
 #endif // Z_EN_DOOR_H

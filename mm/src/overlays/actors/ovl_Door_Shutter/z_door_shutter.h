@@ -37,4 +37,7 @@ typedef struct DoorShutter {
     /* 0x016C */ DoorShutterActionFunc actionFunc;
 } DoorShutter; // size = 0x170
 
+// 2S2H "Play as Ganondorf": kicked open when it wouldn't open
+void DoorShutter_GdfKickOpen(Actor* thisx, PlayState* play);
+
 #endif // Z_DOOR_SHUTTER_H

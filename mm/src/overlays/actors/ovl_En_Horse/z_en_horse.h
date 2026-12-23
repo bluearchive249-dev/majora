@@ -232,7 +232,18 @@ typedef struct EnHorse {
     /* 0x58A */ UNK_TYPE1 unk_58A[0x2]; // struct padding?
     /* 0x58C */ s32 unk_58C;
     /* 0x590 */ s32 unk_590;
-} EnHorse; // size = 0x594
+    // 2S2H "Play as Ganondorf": Epona is drawn as his black horse
+    Skin gdfSkin;
+    s8 gdfAnimIdx;
+    u8 gdfSkinReady;
+    u8 gdfSeatValid;
+    Vec3f gdfSeatPos;
+    Vec3f gdfTail[4]; // the black horse's tail, root to tip (his cape is kept off it)
+} EnHorse; // size = 0x594 (2S2H: more)
+
+// 2S2H "Play as Ganondorf": where he sits on his horse, and its tail (false when Epona isn't drawn as it)
+s32 EnHorse_GetGanondorfSeat(Actor* horse, Vec3f* seat);
+s32 EnHorse_GetGanondorfTail(Actor* horse, Vec3f* tail);
 
 #define EN_HORSE_CHECK_1(horseActor) (((horseActor)->stateFlags & ENHORSE_FLAG_6) ? true : false)
 

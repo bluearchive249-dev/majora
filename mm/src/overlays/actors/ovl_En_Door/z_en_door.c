@@ -7,6 +7,7 @@
 #include "z_en_door.h"
 
 #include "libc/assert.h"
+#include <string.h>
 
 #include "objects/object_kinsta2_obj/object_kinsta2_obj.h"
 #include "objects/object_dor01/object_dor01.h"
@@ -25,6 +26,8 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED)
+
+static Actor* sGdfKickedDoor; // 2S2H "Play as Ganondorf" (EnDoor_GdfKickOpen)
 
 #define DOOR_AJAR_SLAM_RANGE 120.0f
 #define DOOR_AJAR_OPEN_RANGE (2 * DOOR_AJAR_SLAM_RANGE)
@@ -626,6 +629,9 @@ void EnDoor_Init(Actor* thisx, PlayState* play2) {
 }
 
 void EnDoor_Destroy(Actor* thisx, PlayState* play) {
+    if (sGdfKickedDoor == thisx) {
+        sGdfKickedDoor = NULL; // 2S2H "Play as Ganondorf"
+    }
     EnDoor* this = (EnDoor*)thisx;
 
     if (this->doorType != ENDOOR_TYPE_FRAMED) {
@@ -686,6 +692,85 @@ s32 sDoorIsMilkBarMember;
  *     - If player is further than DOOR_AJAR_OPEN_RANGE
  *       - Play Ajar's open/close loop
  */
+// ------------------------------------------------------------------------------------------------
+// 2S2H "Play as Ganondorf" (from the Ship of Harkinian mod). He doesn't open doors, he kicks them: on the frame the
+// door would swing open it flies off its hinges away from him, tumbles, and slams flat onto the floor with a crash
+// and a cloud of dust. It lies there until he's gone, then it's quietly back in its frame. And a door that won't
+// open (locked with no key, or closed at this hour) he kicks open first (z_player_gdf.c, his break kick).
+// ------------------------------------------------------------------------------------------------
+s32 PlayAsGanondorf_ShouldKickDoors(void);
+void PlayerGdf_PlaySfx(Actor* actor, u16 sfxId);
+#define GDF_DOOR_GRAVITY -1.4f
+#define GDF_SFX_HAMMER_HIT 0x180A    // (Ocarina of Time's sounds, GanondorfOotSfx.cpp)
+#define GDF_SFX_WOODBOX_BREAK 0x28AA
+#define GDF_SFX_WOODPLATE_BOUND 0x28B4
+#define GDF_SFX_STONE_BOUND 0x281D
+s32 GanondorfOotSfx_Play(u16 ootId, Vec3f* pos, s32 continuous, f32 freq, f32 volume);
+
+
+
+void EnDoor_GdfKickOpen(Actor* thisx, PlayState* play) {
+    EnDoor* this = (EnDoor*)thisx;
+
+    if (this->lockTimer != 0) {
+        this->lockTimer = 0;
+        Flags_SetSwitch(play, this->typeVar.switchFlag);
+    }
+    sGdfKickedDoor = thisx;
+}
+
+static void EnDoor_GdfSfx(EnDoor* this, u16 ootId, u16 mmId) {
+    if (!GanondorfOotSfx_Play(ootId, &this->knobDoor.dyna.actor.projectedPos, false, 1.0f, 1.0f)) {
+        Actor_PlaySfx(&this->knobDoor.dyna.actor, mmId);
+    }
+}
+
+static void EnDoor_GanondorfKick(EnDoor* this, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+    Actor* thisx = &this->knobDoor.dyna.actor;
+    s16 toDoor = Math_Vec3f_Yaw(&player->actor.world.pos, &thisx->world.pos);
+    s16 facing = thisx->shape.rot.y;
+    s16 diff = toDoor - facing;
+
+    this->gdfKickState = 1;
+    this->gdfFlyPos = thisx->world.pos;
+    this->gdfFlyVel.x = Math_SinS(toDoor) * 13.0f;
+    this->gdfFlyVel.y = 7.0f;
+    this->gdfFlyVel.z = Math_CosS(toDoor) * 13.0f;
+    this->gdfFlyYaw = facing;
+    this->gdfFlyPitch = 0;
+    // The panel falls the way he kicked it
+    this->gdfFlyDir = (ABS(diff) < 0x4000) ? 1 : -1;
+    EnDoor_GdfSfx(this, GDF_SFX_HAMMER_HIT, NA_SE_IT_HAMMER_HIT);
+    EnDoor_GdfSfx(this, GDF_SFX_WOODBOX_BREAK, NA_SE_EV_WOODBOX_BREAK);
+    Actor_RequestQuakeAndRumble(thisx, play, 3, 6);
+}
+
+static void EnDoor_GanondorfFly(EnDoor* this, PlayState* play) {
+    Actor* thisx = &this->knobDoor.dyna.actor;
+
+    if (this->gdfKickState != 1) {
+        return;
+    }
+    this->gdfFlyPos.x += this->gdfFlyVel.x;
+    this->gdfFlyPos.y += this->gdfFlyVel.y;
+    this->gdfFlyPos.z += this->gdfFlyVel.z;
+    this->gdfFlyVel.y += GDF_DOOR_GRAVITY;
+    Math_StepToS(&this->gdfFlyPitch, 0x4000, 0x0A00);
+
+    if ((this->gdfFlyVel.y < 0.0f) && (this->gdfFlyPos.y <= thisx->world.pos.y)) {
+        // Slam: flat on the floor, with dust and a crash
+        this->gdfFlyPos.y = thisx->world.pos.y;
+        this->gdfFlyPitch = 0x4000;
+        this->gdfKickState = 2;
+        EnDoor_GdfSfx(this, GDF_SFX_STONE_BOUND, NA_SE_EV_ROCK_BROKEN);
+        EnDoor_GdfSfx(this, GDF_SFX_WOODPLATE_BOUND, NA_SE_EV_WOODBOX_BREAK);
+        Actor_RequestQuakeAndRumble(thisx, play, 4, 10);
+        Actor_SpawnFloorDustRing(play, thisx, &this->gdfFlyPos, 55.0f, 20, 8.0f, 700, 40, true);
+        Actor_SpawnFloorDustRing(play, thisx, &this->gdfFlyPos, 30.0f, 12, 5.0f, 500, 30, true);
+    }
+}
+
 void EnDoor_Idle(EnDoor* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
 
@@ -732,7 +817,9 @@ void EnDoor_Idle(EnDoor* this, PlayState* play) {
                 player->doorDirection = playerPosRelToDoor.z >= 0.0f ? 1.0f : -1.0f;
                 player->doorActor = &this->knobDoor.dyna.actor;
 
-                if (this->lockTimer != 0) {
+                if (&this->knobDoor.dyna.actor == sGdfKickedDoor) {
+                    // 2S2H "Play as Ganondorf": kicked open, it opens like any door
+                } else if (this->lockTimer != 0) {
                     if (DUNGEON_KEY_COUNT(gSaveContext.mapIndex) <= 0) {
                         player->doorType = PLAYER_DOORTYPE_TALKING;
                         // 0x1802: "Missing small key"
@@ -847,10 +934,22 @@ void EnDoor_Open(EnDoor* this, PlayState* play) {
     s32 numEffects;
     s32 i;
 
+    // 2S2H "Play as Ganondorf": the closed pose, to draw the flying panel with
+    if ((this->gdfKickState == 0) && (this->knobDoor.skelAnime.curFrame < 1.0f)) {
+        memcpy(this->gdfClosedJoints, this->knobDoor.skelAnime.jointTable, sizeof(this->gdfClosedJoints));
+    }
+    EnDoor_GanondorfFly(this, play);
+
     if (DECR(this->lockTimer) == 0) {
         if (SkelAnime_Update(&this->knobDoor.skelAnime)) {
             this->actionFunc = EnDoor_Idle;
             this->knobDoor.requestOpen = false;
+            if (sGdfKickedDoor == &this->knobDoor.dyna.actor) {
+                sGdfKickedDoor = NULL;
+            }
+        } else if (Animation_OnFrame(&this->knobDoor.skelAnime, sAnimOpenFrames[this->knobDoor.animIndex]) &&
+                   PlayAsGanondorf_ShouldKickDoors() && (GET_PLAYER(play)->doorActor == &this->knobDoor.dyna.actor)) {
+            EnDoor_GanondorfKick(this, play);
         } else if (Animation_OnFrame(&this->knobDoor.skelAnime, sAnimOpenFrames[this->knobDoor.animIndex])) {
             Actor_PlaySfx(&this->knobDoor.dyna.actor, NA_SE_OC_DOOR_OPEN);
             if (this->knobDoor.skelAnime.playSpeed < 1.5f) {
@@ -859,7 +958,8 @@ void EnDoor_Open(EnDoor* this, PlayState* play) {
                     EffectSsBubble_Spawn(play, &this->knobDoor.dyna.actor.world.pos, 60.0f, 100.0f, 50.0f, 0.15f);
                 }
             }
-        } else if (Animation_OnFrame(&this->knobDoor.skelAnime, sAnimCloseFrames[this->knobDoor.animIndex])) {
+        } else if (Animation_OnFrame(&this->knobDoor.skelAnime, sAnimCloseFrames[this->knobDoor.animIndex]) &&
+                   (this->gdfKickState == 0)) {
             Actor_PlaySfx(&this->knobDoor.dyna.actor, NA_SE_EV_DOOR_CLOSE);
         }
     }
@@ -869,6 +969,25 @@ void EnDoor_Update(Actor* thisx, PlayState* play) {
     EnDoor* this = (EnDoor*)thisx;
 
     this->actionFunc(this, play);
+
+    // 2S2H "Play as Ganondorf": the kicked door lies on the floor until he's gone, then it's back in its frame (and
+    // at once if the room on either side is unloaded: the empty doorway would show the void)
+    if ((this->gdfKickState != 0) && (this->actionFunc != EnDoor_Open)) {
+        u8 loaded = true;
+
+        if (this->doorType != ENDOOR_TYPE_FRAMED) {
+            TransitionActorEntry* entry = &play->transitionActors.list[DOOR_GET_TRANSITION_ID(thisx)];
+            s8 a = entry->sides[0].room;
+            s8 b = entry->sides[1].room;
+
+            loaded = ((a == play->roomCtx.curRoom.num) || (a == play->roomCtx.prevRoom.num)) &&
+                     ((b == play->roomCtx.curRoom.num) || (b == play->roomCtx.prevRoom.num));
+        }
+        EnDoor_GanondorfFly(this, play);
+        if (((this->gdfKickState == 2) && (thisx->xzDistToPlayer > 350.0f)) || !loaded) {
+            this->gdfKickState = 0;
+        }
+    }
 }
 
 s32 EnDoor_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot, Actor* thisx) {
@@ -921,10 +1040,21 @@ void EnDoor_Draw(Actor* thisx, PlayState* play) {
             Gfx_SetupDL25_Opa(play->state.gfxCtx);
         }
 
-        SkelAnime_DrawOpa(play, this->knobDoor.skelAnime.skeleton, this->knobDoor.skelAnime.jointTable,
-                          EnDoor_OverrideLimbDraw, NULL, &this->knobDoor.dyna.actor);
+        if (this->gdfKickState != 0) {
+            // 2S2H "Play as Ganondorf": the panel in flight or lying on the floor, in its closed pose
+            Matrix_Translate(this->gdfFlyPos.x, this->gdfFlyPos.y, this->gdfFlyPos.z, MTXMODE_NEW);
+            Matrix_RotateYS(this->gdfFlyYaw, MTXMODE_APPLY);
+            Matrix_RotateXS((s16)(this->gdfFlyPitch * this->gdfFlyDir), MTXMODE_APPLY);
+            Matrix_Scale(this->knobDoor.dyna.actor.scale.x, this->knobDoor.dyna.actor.scale.y,
+                         this->knobDoor.dyna.actor.scale.z, MTXMODE_APPLY);
+            SkelAnime_DrawOpa(play, this->knobDoor.skelAnime.skeleton, this->gdfClosedJoints, EnDoor_OverrideLimbDraw,
+                              NULL, &this->knobDoor.dyna.actor);
+        } else {
+            SkelAnime_DrawOpa(play, this->knobDoor.skelAnime.skeleton, this->knobDoor.skelAnime.jointTable,
+                              EnDoor_OverrideLimbDraw, NULL, &this->knobDoor.dyna.actor);
+        }
 
-        if (this->knobDoor.dyna.actor.world.rot.y != 0) {
+        if ((this->knobDoor.dyna.actor.world.rot.y != 0) && (this->gdfKickState == 0)) {
             if (this->knobDoor.dyna.actor.world.rot.y > 0) {
                 gSPDisplayList(POLY_OPA_DISP++, gDoorRightDL);
             } else {
@@ -941,4 +1071,5 @@ void EnDoor_Draw(Actor* thisx, PlayState* play) {
 
 void EnDoor_Reset(void) {
     sDoorIsMilkBarMember = false;
+    sGdfKickedDoor = NULL;
 }

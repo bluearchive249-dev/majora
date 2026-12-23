@@ -496,7 +496,7 @@ typedef enum {
 
 typedef enum ActorId {
     #include "tables/actor_table.h"
-    /* 0x2B4 */ ACTOR_ID_MAX // originally "ACTOR_DLF_MAX" (2S2H: + Player_Gdf, En_Ganon_Mant)
+    /* 0x2B5 */ ACTOR_ID_MAX // originally "ACTOR_DLF_MAX" (2S2H: + Player_Gdf, En_Ganon_Mant, Ganon_Gdf)
 } ActorId;
 
 #undef DEFINE_ACTOR

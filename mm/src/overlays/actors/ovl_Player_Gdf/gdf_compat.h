@@ -138,8 +138,6 @@ void SkelAnime_InterpFrameTable(s32 limbCount, Vec3s* dst, Vec3s* start, Vec3s* 
 // The organ and his songs, the dance, the strut's song, killing NPCs
 #define GanondorfSongs_IsOcarinaOut() \
     ((gPlayState != NULL) && (GET_PLAYER(gPlayState)->stateFlags2 & PLAYER_STATE2_USING_OCARINA))
-#define GanondorfDance_TakeRequest() false
-#define GanondorfStrut_Strutting() ((void)0)
 #define GanondorfKills_IsEnabled() false
 
 // PlayAsGanondorf.cpp
@@ -177,7 +175,7 @@ void FrameInterpolation_RecordCloseChild(void);
 
 // Ocarina of Time's actors that aren't in Termina: ids no actor has (comparisons with them are simply false)
 #define ACTOR_BOSS_GANON 0x7FF0
-#define ACTOR_BOSS_GANON2 0x7FF1
+#define ACTOR_BOSS_GANON2 ACTOR_GANON_GDF // his Ganon form (ovl_Ganon_Gdf)
 #define ACTOR_BG_SPOT06_OBJECTS 0x7FF2
 #define ACTOR_EN_HEISHI1 0x7FF3
 #define ACTOR_EN_GELDB 0x7FF4
@@ -281,5 +279,42 @@ void GdfSfx_Centered(u16 sfxId);
 void GdfSfx_StopByPosAndId(Vec3f* pos, u16 sfxId);
 s32 GdfSfx_Route(u16 sfxId, Vec3f* pos, f32 freq, f32 volume);
 #include "gdf_oot_sfx.h"
+
+// Everything his code calls from elsewhere, declared: C would take an undeclared function to return an int, and on
+// Windows a pointer or a float passed back as one comes out wrong (24 Dec: the organ's display list pointer cut to 32
+// bits crashed the game, and every tuning value came back as garbage)
+#include <stdio.h>
+#include "2s2h/Enhancements/Modes/GanondorfTuning.h"
+#include "2s2h/Enhancements/Modes/GanondorfSword.h"
+#include "2s2h/Enhancements/Modes/GanondorfTrident.h"
+#include "2s2h/Enhancements/Modes/GanondorfRagdoll.h"
+#include "2s2h/Enhancements/Modes/GanondorfDance.h"
+Gfx* ResourceMgr_LoadGfxByName(const char* path);
+char* ResourceMgr_LoadTexOrDListByName(const char* filePath);
+Vtx* ResourceMgr_LoadVtxByName(char* path);
+void Gfx_RegisterBlendedTexture(const char* name, u8* mask, u8* replacement);
+void Gfx_UnregisterBlendedTexture(const char* name);
+void Gfx_TextureCacheDelete(const uint8_t* texAddr);
+void SkelAnime_GetFrameData(AnimationHeader* animation, s32 frame, s32 limbCount, Vec3s* frameTable);
+void EnGanonMant_SetWear(f32 wear);
+s32 GanondorfSongs_IsSongPlaying(void);
+struct EnGanonMant;
+s32 GdfHero_Is(Actor* actor);
+void GdfHero_StunGanondorf(PlayState* play);
+s32 GdfHero_CapeKept(struct EnGanonMant* cape, PlayState* play);
+s32 GdfHero_CapePrepare(struct EnGanonMant* cape, PlayState* play);
+s32 GdfInvasion_Role(void);
+void GdfInvasion_NetGrabEnd(u32 clientId, s32 thrown, s16 yaw);
+#define GdfInvasion_CanGrabLink(...) false
+s32 PlayAsGanondorf_GanonSuperArmor(PlayState* play);
+f32 PlayAsGanondorf_GetRunSpeedFactor(PlayState* play, Player* player);
+s32 PlayAsGanondorf_ShouldKickDoors(void);
+void PlayAsGanondorf_StartLevitating(void);
+s32 PlayAsGanondorf_IsGanonOut(PlayState* play);
+s32 Player_GdfTakeOutOcarina(PlayState* play);
+// Ocarina of Time draws a flex skeleton with this
+#define SkelAnime_DrawSkeletonOpa(play, skelAnime, overrideLimbDraw, postLimbDraw, actor)                             \
+    SkelAnime_DrawFlexOpa(play, (skelAnime)->skeleton, (skelAnime)->jointTable, (skelAnime)->dListCount,             \
+                          overrideLimbDraw, postLimbDraw, actor)
 
 #endif

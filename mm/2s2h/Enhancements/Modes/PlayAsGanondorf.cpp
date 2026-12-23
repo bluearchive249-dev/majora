@@ -44,6 +44,30 @@ s32 PlayerGdf_IsHidden(Actor* thisx);
 s32 PlayerGdf_CanAct(Actor* thisx);
 s32 BossGanon_Player_IsBusy(Actor* thisx);
 s32 BossGanon_Player_InStance(void);
+s32 BossGanon_Player_CanAct(Actor* thisx);
+s32 BossGanon_Player_IsHidden(Actor* thisx);
+s32 BossGanon_Player_IsCapeUp(Actor* thisx);
+void BossGanon_Player_UpdateCapeShield(Actor* thisx, PlayState* play);
+s32 BossGanon_Player_TryBreakKick(Actor* thisx, PlayState* play);
+s32 BossGanon_Player_SuperArmored(void);
+s32 BossGanon_Player_IsHolding(void);
+s32 GanondorfSongs_IsOcarinaOut(void);
+
+// ovl_Ganon_Gdf: his Ganon form
+#define GANON2_PARAMS_PLAYER 0x10
+s32 BossGanon2_Player_IsBusy(Actor* thisx);
+s32 BossGanon2_Player_IsHidden(Actor* thisx);
+s32 BossGanon2_Player_IsGuarding(Actor* thisx);
+s32 BossGanon2_Player_CanAct(Actor* thisx);
+s32 BossGanon2_Player_IsGanonForm(Actor* thisx);
+s32 BossGanon2_Player_IsReverting(Actor* thisx);
+void BossGanon2_Player_StartRevert(Actor* thisx, PlayState* play);
+void BossGanon2_Player_Remove(Actor* thisx, PlayState* play);
+s32 BossGanon2_Player_GetCharge(Actor* thisx, s16* yaw, f32* speed);
+void BossGanon2_Player_StopCharge(Actor* thisx, PlayState* play);
+void BossGanon2_Player_UpdateGuardShield(Actor* thisx, PlayState* play);
+f32 BossGanon2_Player_GetHeadHeight(Actor* thisx);
+s32 BossGanon2_Player_TailStunned(void);
 }
 
 #define CVAR_PLAY_AS_GANONDORF(var) "gModes.PlayAsGanondorf." var
@@ -70,6 +94,7 @@ static const char* sGdfPrefixes[] = {
     "objects/object_fd/",           // the Fire Mantle's mane (Volvagia's)
     "objects/object_tw/",           // the Ice and Fire Mantles' sparkle (Twinrova's)
     "objects/object_spot00_objects/", // the mantles' clasp chain (the drawbridge's)
+    "objects/object_horse_ganon/",  // his black horse (Epona drawn as it)
     // (not object_ik or object_ma1, his Iron Knuckle armour and Malon's locket: Majora's Mask has objects by those
     // names, and the looks they're for come with Ocarina of Time's tunics, which Termina hasn't got)
 };
@@ -225,6 +250,15 @@ static bool IsEnabled() {
     return CVAR_ENABLED && !CVarGetInteger("gModes.PlayAsMajora.Enabled", 0);
 }
 
+static Actor* FindPlayerGanon(PlayState* play) {
+    for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_MISC].first; actor != NULL; actor = actor->next) {
+        if ((actor->id == ACTOR_GANON_GDF) && (actor->params == GANON2_PARAMS_PLAYER) && (actor->update != NULL)) {
+            return actor;
+        }
+    }
+    return NULL;
+}
+
 static Actor* FindPlayerGanondorf(PlayState* play) {
     for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_MISC].first; actor != NULL; actor = actor->next) {
         if ((actor->id == ACTOR_PLAYER_GDF) && (actor->params == GDF_PARAMS_PLAYER) && (actor->update != NULL)) {
@@ -239,7 +273,14 @@ static bool ShouldHideLink(PlayState* play) {
         return false;
     }
     Actor* gdf = FindPlayerGanondorf(play);
-    return (gdf != NULL) && !PlayerGdf_IsHidden(gdf);
+    if (gdf == NULL) {
+        return false;
+    }
+    Actor* ganon = FindPlayerGanon(play);
+    if (ganon != NULL) {
+        return !BossGanon2_Player_IsHidden(ganon);
+    }
+    return !PlayerGdf_IsHidden(gdf);
 }
 
 static void SetLinkShadowHidden(Player* player, bool hidden) {
@@ -308,9 +349,9 @@ extern "C" s32 PlayAsGanondorf_OrganButtonPressed(void) {
     return sPressed;
 }
 
-// Ganondorf (not yet Ganon: the beast form isn't in this port) is out
+// Ganondorf (not Ganon) is out
 extern "C" s32 PlayAsGanondorf_IsDorfOut(PlayState* play) {
-    return IsEnabled() && (play != NULL) && (FindPlayerGanondorf(play) != NULL);
+    return IsEnabled() && (play != NULL) && (FindPlayerGanondorf(play) != NULL) && (FindPlayerGanon(play) == NULL);
 }
 
 // The HUD: no C-button items to show (Ganondorf doesn't use them), and no C-buttons: only the organ's (L3)
@@ -319,12 +360,45 @@ extern "C" s32 PlayAsGanondorf_HideCItems(PlayState* play) {
            !PlayAsGanondorf_KeepItems() && (GdfTune("hud.hide_c_items", 1.0f) != 0.0f);
 }
 
+// (as Ganon the C-buttons come back: his moves)
 extern "C" s32 PlayAsGanondorf_HideCButtons(PlayState* play) {
-    return PlayAsGanondorf_HideCItems(play);
+    return PlayAsGanondorf_HideCItems(play) && (FindPlayerGanon(play) == NULL);
 }
 
 extern "C" s32 PlayAsGanondorf_IsGanonOut(PlayState* play) {
-    return false;
+    return IsEnabled() && (play != NULL) && (FindPlayerGanon(play) != NULL);
+}
+
+extern "C" s32 PlayAsGanondorf_IsGanonFormOut(PlayState* play) {
+    Actor* ganon = (play != NULL) ? FindPlayerGanon(play) : NULL;
+
+    return (ganon != NULL) && BossGanon2_Player_IsGanonForm(ganon) && !BossGanon2_Player_IsReverting(ganon);
+}
+
+// Hits don't knock him about: Ganon (ganon.super_armor), or Ganondorf in his magic or his trident's spin
+extern "C" s32 PlayAsGanondorf_GanonSuperArmor(PlayState* play) {
+    Actor* ganon = (play != NULL) ? FindPlayerGanon(play) : NULL;
+
+    if ((ganon == NULL) && (play != NULL) && BossGanon_Player_SuperArmored()) {
+        return true;
+    }
+    return (ganon != NULL) && (GdfTune("ganon.super_armor", 1.0f) != 0.0f) && BossGanon2_Player_IsGanonForm(ganon) &&
+           !BossGanon2_Player_IsReverting(ganon);
+}
+
+extern "C" Actor* PlayAsGanondorf_GanonActor(PlayState* play) {
+    return (play != NULL) ? FindPlayerGanon(play) : NULL;
+}
+
+// He kicks doors: off their hinges as he goes through, and open when they won't open
+extern "C" s32 PlayAsGanondorf_ShouldKickDoors(void) {
+    return (gPlayState != NULL) && CVarGetInteger(CVAR_PLAY_AS_GANONDORF("DoorKick"), 1) && ShouldHideLink(gPlayState) &&
+           (FindPlayerGanon(gPlayState) == NULL);
+}
+
+// Epona is drawn as his black horse
+extern "C" s32 PlayAsGanondorf_UseGanonHorse(void) {
+    return IsEnabled() && sGdfAssetsMounted && CVarGetInteger(CVAR_PLAY_AS_GANONDORF("GanondorfHorse"), 1);
 }
 
 extern "C" s32 PlayAsGanondorf_IsCrawlFlame(PlayState* play, Player* player) {
@@ -334,6 +408,10 @@ extern "C" s32 PlayAsGanondorf_IsCrawlFlame(PlayState* play, Player* player) {
 static f32 GetRunSpeedFactor() {
     return CVarGetFloat(CVAR_PLAY_AS_GANONDORF("RunSpeed"), 1.5f) *
            (sSprinting ? CVarGetFloat(CVAR_PLAY_AS_GANONDORF("SprintSpeed"), 1.5f) : 1.0f);
+}
+
+extern "C" f32 PlayAsGanondorf_GetRunSpeedFactor(PlayState* play, Player* player) {
+    return GetRunSpeedFactor();
 }
 
 extern "C" void PlayAsGanondorf_StartLevitating(void) {
@@ -491,6 +569,162 @@ static void UpdateLevitation(PlayState* play, Player* player, Actor* gdf) {
     player->fallDistance = 0;
 }
 
+// ------------------------------------------------------------------------------------------------
+// His Ganon form (D-Pad Right): ovl_Ganon_Gdf, the Ship of Harkinian mod's z_boss_ganon2.c player mode
+// ------------------------------------------------------------------------------------------------
+
+static bool sWantGanon = false;        // Ganon stays Ganon into the next area (if it allows him)
+static bool sGanonMusic = false;
+static bool sGanonMusicNewArea = false;
+static u16 sPrevBgm = NA_BGM_DISABLED;
+static s16 sPrevBgmScene = -1;
+static bool sCapeShielding = false;
+
+static bool IsGanonFormEnabled() {
+    return CVarGetInteger(CVAR_PLAY_AS_GANONDORF("GanonForm"), 1) != 0;
+}
+
+// Ganon is too big for houses, shops, grottos and other interiors: under the open sky, in the temples and in the
+// boss rooms he fits (ganon.anywhere: everywhere)
+static bool IsGanonAllowedHere(PlayState* play) {
+    if (GdfTune("ganon.anywhere", 0.0f) != 0.0f) {
+        return true;
+    }
+    if ((play->skyboxId == SKYBOX_NORMAL_SKY) && !play->envCtx.skyboxDisabled) {
+        return true;
+    }
+    switch (play->sceneId) {
+        case SCENE_MITURIN:
+        case SCENE_HAKUGIN:
+        case SCENE_SEA:
+        case SCENE_INISIE_N:
+        case SCENE_INISIE_R:
+        case SCENE_MITURIN_BS:
+        case SCENE_HAKUGIN_BS:
+        case SCENE_SEA_BS:
+        case SCENE_INISIE_BS:
+        case SCENE_LAST_BS:
+        case SCENE_CASTLE:
+        case SCENE_IKNINSIDE:
+        case SCENE_SOUGEN:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// A battle theme while Ganon is out (Majora's Mask's: ganon.mm_theme, Majora's Wrath by default), then the area's
+// music again
+static void PlayAreaMusic(PlayState* play) {
+    if (play->sceneSequences.seqId != NA_BGM_GENERAL_SFX) {
+        AudioSeq_QueueSeqCmd(((u32)SEQ_PLAYER_BGM_MAIN << 24) | play->sceneSequences.seqId);
+    } else {
+        Audio_PlayAmbience(play->sceneSequences.ambienceId);
+    }
+}
+
+static void UpdateGanonMusic(PlayState* play, bool on) {
+    u16 theme = (u16)GdfTune("ganon.mm_theme", (f32)NA_BGM_MAJORAS_WRATH);
+
+    if (on && (!sGanonMusic || sGanonMusicNewArea)) {
+        u16 current = AudioSeq_GetActiveSeqId(SEQ_PLAYER_BGM_MAIN);
+
+        sPrevBgm = (sGanonMusic || ((current & 0xFF) == theme)) ? theme : current;
+        sPrevBgmScene = play->sceneId;
+        AudioSeq_QueueSeqCmd(((u32)SEQ_PLAYER_BGM_MAIN << 24) | theme);
+        sGanonMusic = true;
+    } else if (!on && sGanonMusic) {
+        sGanonMusic = false;
+        if (((sPrevBgm & 0xFF) == theme) || (sPrevBgmScene != play->sceneId) || (sPrevBgm == NA_BGM_DISABLED) ||
+            ((sPrevBgm & 0xFF) == 0xFF)) {
+            PlayAreaMusic(play);
+        } else {
+            AudioSeq_QueueSeqCmd(((u32)SEQ_PLAYER_BGM_MAIN << 24) | sPrevBgm);
+        }
+    }
+    sGanonMusicNewArea = false;
+}
+
+// D-Pad Right: Ganondorf transforms into Ganon (standing on the ground), and Ganon turns back. Ganon comes back right
+// away in the next area if it allows him.
+static void UpdateGanon(PlayState* play, Player* player, Actor* dorf) {
+    Actor* ganon = FindPlayerGanon(play);
+    Input* input = &play->state.input[0];
+    bool toggle = CHECK_BTN_ALL(input->press.button, BTN_DRIGHT) && (play->pauseCtx.state == 0);
+
+    if (!IsGanonFormEnabled() || !IsGanonAllowedHere(play)) {
+        if (ganon != NULL) {
+            BossGanon2_Player_Remove(ganon, play);
+        }
+        sWantGanon = false;
+        UpdateGanonMusic(play, false);
+        return;
+    }
+    if (ganon == NULL) {
+        bool canTransform = BossGanon_Player_CanAct(dorf) && !BossGanon_Player_IsHidden(dorf) && !sLevitating &&
+                            (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) &&
+                            !(player->stateFlags1 & PLAYER_STATE1_800000) && !GanondorfSongs_IsOcarinaOut();
+
+        if (!sWantGanon) {
+            UpdateGanonMusic(play, false);
+        }
+        // Not on horseback (he comes back once Link gets off). home.rot.z = 1: already Ganon (a new area)
+        if ((sWantGanon && !(player->stateFlags1 & PLAYER_STATE1_800000)) || (toggle && canTransform)) {
+            Actor_Spawn(&play->actorCtx, play, ACTOR_GANON_GDF, player->actor.world.pos.x, player->actor.world.pos.y,
+                        player->actor.world.pos.z, 0, player->actor.shape.rot.y, sWantGanon ? 1 : 0,
+                        GANON2_PARAMS_PLAYER);
+            sGanonMusicNewArea = sWantGanon;
+            sWantGanon = true;
+            StopLevitating();
+            sSoftLanding = false;
+        }
+        return;
+    }
+
+    UpdateGanonMusic(play, BossGanon2_Player_IsGanonForm(ganon));
+    if (BossGanon2_Player_IsReverting(ganon)) {
+        sWantGanon = false;
+    } else if (toggle && BossGanon2_Player_CanAct(ganon)) {
+        BossGanon2_Player_StartRevert(ganon, play);
+        sWantGanon = false;
+    }
+
+    // Charging: Ganon pulls Link along until a wall stops him
+    s16 chargeYaw;
+    f32 chargeSpeed;
+    if (BossGanon2_Player_GetCharge(ganon, &chargeYaw, &chargeSpeed) && (chargeSpeed > 0.0f)) {
+        player->actor.shape.rot.y = player->actor.world.rot.y = player->yaw = chargeYaw;
+        player->actor.world.pos.x += Math_SinS(chargeYaw) * chargeSpeed;
+        player->actor.world.pos.z += Math_CosS(chargeYaw) * chargeSpeed;
+        player->speedXZ = 0.0f;
+        Actor_UpdateBgCheckInfo(play, &player->actor, 26.0f, 18.0f, Player_GetHeight(player),
+                                UPDBGCHECKINFO_FLAG_1 | UPDBGCHECKINFO_FLAG_4);
+        if ((player->actor.bgCheckFlags & BGCHECKFLAG_WALL) &&
+            (ABS((s16)(player->actor.wallYaw - chargeYaw + 0x8000)) < 0x3000)) {
+            BossGanon2_Player_StopCharge(ganon, play);
+        }
+    }
+}
+
+// His cape held up (R) blocks like Link's shield, and so does Ganon's guard. After Link's update, which resets the
+// shield collider and decides whether he's shielding
+static void UpdateCapeShield(PlayState* play, Player* player, Actor* dorf) {
+    Actor* ganon = (dorf != NULL) ? FindPlayerGanon(play) : NULL;
+
+    if ((ganon != NULL) && BossGanon2_Player_IsGuarding(ganon)) {
+        player->stateFlags1 |= PLAYER_STATE1_400000;
+        BossGanon2_Player_UpdateGuardShield(ganon, play);
+        sCapeShielding = true;
+    } else if ((dorf != NULL) && (ganon == NULL) && BossGanon_Player_IsCapeUp(dorf)) {
+        player->stateFlags1 |= PLAYER_STATE1_400000;
+        BossGanon_Player_UpdateCapeShield(dorf, play);
+        sCapeShielding = true;
+    } else if (sCapeShielding) {
+        player->stateFlags1 &= ~PLAYER_STATE1_400000;
+        sCapeShielding = false;
+    }
+}
+
 // Runs after Link's update every frame, enabled or not, so turning the option off also removes Ganondorf
 static void OnLinkUpdate(Actor* actor) {
     PlayState* play = gPlayState;
@@ -508,6 +742,14 @@ static void OnLinkUpdate(Actor* actor) {
         if (gdf != NULL) {
             Actor_Kill(gdf);
         }
+        Actor* ganon = FindPlayerGanon(play);
+        if (ganon != NULL) {
+            BossGanon2_Player_Remove(ganon, play);
+        }
+        if (sCapeShielding) {
+            player->stateFlags1 &= ~PLAYER_STATE1_400000;
+            sCapeShielding = false;
+        }
         SetLinkShadowHidden(player, false);
         sLevitating = sSoftLanding = false;
         return;
@@ -522,6 +764,8 @@ static void OnLinkUpdate(Actor* actor) {
     }
     if (gdf != NULL) {
         UpdateLevitation(play, player, gdf);
+        UpdateGanon(play, player, gdf);
+        UpdateCapeShield(play, player, gdf);
     }
 
     SetLinkShadowHidden(player, ShouldHideLink(play));
@@ -537,11 +781,26 @@ static void FilterLinkInput(Input* input) {
     }
     Actor* gdf = FindPlayerGanondorf(play);
     Player* player = GET_PLAYER(play);
-    bool busy = BossGanon_Player_IsBusy(gdf);
+    Actor* ganon = FindPlayerGanon(play);
+    bool busy = (ganon != NULL) ? BossGanon2_Player_IsBusy(ganon) : BossGanon_Player_IsBusy(gdf);
 
     // B = his light ball, R = block (R + B the ground pound), L = levitate, D-pad Up = taunt.
     // Z still locks on (and sinks him while levitating).
     u16 blocked = BTN_B | BTN_R | BTN_L | BTN_DUP | BTN_DDOWN | BTN_DLEFT; // (D-pad Left: his stances)
+
+    // D-pad Right: Ganon
+    if (IsGanonFormEnabled()) {
+        blocked |= BTN_DRIGHT;
+    }
+    // A at a door that won't open (locked, barred, closed at this hour): he kicks it open, and Link doesn't try it
+    if ((ganon == NULL) && CHECK_BTN_ALL(input->press.button, BTN_A) && BossGanon_Player_TryBreakKick(gdf, play)) {
+        input->cur.button &= ~BTN_A;
+        input->press.button &= ~BTN_A;
+    }
+    // Ganon's claws hold no items: the C-buttons are his moves
+    if (ganon != NULL) {
+        blocked |= BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT;
+    }
 
     // No C-button items for him (their icons are hidden; the ocarina is on L3). The C-buttons still play the
     // ocarina's notes, and answer the game's own prompts
@@ -612,9 +871,9 @@ static void FilterLinkInput(Input* input) {
     bool aFree = (doAction == DO_ACTION_NONE) || (doAction == DO_ACTION_ATTACK) || (doAction == DO_ACTION_JUMP) ||
                  (doAction == DO_ACTION_PUTAWAY);
 
-    sSprinting = CVarGetInteger(CVAR_PLAY_AS_GANONDORF("Sprint"), 1) && !busy && !sLevitating && aFree &&
+    sSprinting = CVarGetInteger(CVAR_PLAY_AS_GANONDORF("Sprint"), 1) && (ganon == NULL) && !busy && !sLevitating && aFree &&
                  CHECK_BTN_ALL(input->cur.button, BTN_A) && (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND);
-    if (busy || sLevitating || aFree) {
+    if (busy || sLevitating || aFree || ((ganon == NULL) && BossGanon_Player_IsHolding())) {
         blocked |= BTN_A;
     }
 
@@ -642,6 +901,9 @@ extern "C" f32 PlayAsGanondorf_TargetCameraScale(Actor* focalActor) {
     if ((play == NULL) || (focalActor != &GET_PLAYER(play)->actor) || !ShouldHideLink(play)) {
         return 1.0f;
     }
+    if (FindPlayerGanon(play) != NULL) {
+        return GdfTune("camera.ztarget_distance_ganon", 1.3f);
+    }
     return GdfTune("camera.ztarget_distance", 1.7f);
 }
 
@@ -657,6 +919,13 @@ extern "C" f32 PlayAsGanondorf_GetCameraHeight(Player* player) {
     f32 distance = outdoors ? CVarGetFloat(CVAR_PLAY_AS_GANONDORF("CameraDistanceOutdoors"), 0.75f)
                             : CVarGetFloat(CVAR_PLAY_AS_GANONDORF("CameraDistance"), 1.0f);
     f32 ganondorfHeight = (sLevitating ? GDF_LEVITATING_CAMERA_HEIGHT : GDF_STANDING_CAMERA_HEIGHT) * distance;
+
+    // Ganon has his own distance
+    Actor* ganon = FindPlayerGanon(play);
+    if (ganon != NULL) {
+        ganondorfHeight = (BossGanon2_Player_GetHeadHeight(ganon) + 20.0f) *
+                          CVarGetFloat(CVAR_PLAY_AS_GANONDORF("GanonCameraDistance"), 0.8f);
+    }
 
     return MAX(height, ganondorfHeight);
 }

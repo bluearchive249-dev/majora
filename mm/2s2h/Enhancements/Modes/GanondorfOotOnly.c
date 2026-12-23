@@ -29,14 +29,7 @@ s32 GdfInvasion_Role(void) {
 void GdfInvasion_NetGrabEnd(u32 clientId, s32 thrown, s16 yaw) {
 }
 
-// His black horse (Ocarina of Time's En_Horse, changed for him)
-s32 EnHorse_GetGanondorfTail(Actor* horse, Vec3f* tail) {
-    return false;
-}
-
-// The dance (an MMD clip kept on the player's computer) and the song player
-void GanondorfDance_Start(void) {
-}
+// Ocarina of Time's song player
 s32 GanondorfSongs_IsSongPlaying(void) {
     return false;
 }

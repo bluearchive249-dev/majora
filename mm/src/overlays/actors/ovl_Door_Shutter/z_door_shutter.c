@@ -251,7 +251,12 @@ void DoorShutter_Init(Actor* thisx, PlayState* play2) {
     Actor_SetFocus(&this->slidingDoor.dyna.actor, 60.0f);
 }
 
+static Actor* sGdfKickedShutter = NULL; // 2S2H "Play as Ganondorf" (DoorShutter_GdfKickOpen)
+
 void DoorShutter_Destroy(Actor* thisx, PlayState* play) {
+    if (sGdfKickedShutter == thisx) {
+        sGdfKickedShutter = NULL; // 2S2H "Play as Ganondorf"
+    }
     DoorShutter* this = (DoorShutter*)thisx;
 
     if (this->slidingDoor.dyna.actor.room >= 0) {
@@ -340,6 +345,30 @@ void func_808A0F88(DoorShutter* this, PlayState* play) {
 void func_808A1080(DoorShutter* this, PlayState* play) {
 }
 
+// 2S2H "Play as Ganondorf": a shutter he kicked open when it wouldn't open (barred, locked with no key, the
+// heart-count door): the bars give way, the lock bursts off, and it opens like any door (z_player_gdf.c)
+
+void DoorShutter_GdfKickOpen(Actor* thisx, PlayState* play) {
+    DoorShutter* this = (DoorShutter*)thisx;
+
+    if ((this->actionFunc == func_808A0F88) || (this->actionFunc == func_808A1548)) {
+        // The bars (the room isn't counted as cleared, the switch is set: they stay up)
+        if ((this->doorType == DOORSHUTTER_TYPE_2) || (this->doorType == DOORSHUTTER_TYPE_7)) {
+            Flags_SetSwitch(play, DOORSHUTTER_GET_SWITCH_FLAG(thisx));
+        }
+        this->csId = CS_ID_NONE;
+        this->unk_167 = 0;
+        DoorShutter_SetupAction(this, func_808A1784);
+    } else if (this->unk_166 != 0) {
+        // The lock (no key spent)
+        this->unk_166 = 0;
+        Flags_SetSwitch(play, DOORSHUTTER_GET_SWITCH_FLAG(thisx));
+        Actor_PlaySfx(thisx, (this->doorType == DOORSHUTTER_TYPE_BOSS_DOOR) ? NA_SE_EV_CHAIN_KEY_UNLOCK_B
+                                                                            : NA_SE_EV_CHAIN_KEY_UNLOCK);
+    }
+    sGdfKickedShutter = thisx;
+}
+
 void func_808A1090(DoorShutter* this, PlayState* play) {
     if (this->slidingDoor.unk_15C != 0) {
         DoorShutter_SetupAction(this, func_808A1684);
@@ -369,7 +398,9 @@ void func_808A1090(DoorShutter* this, PlayState* play) {
                 player->doorTimer = 0;
             }
 
-            if (this->doorType == DOORSHUTTER_TYPE_6) {
+            if (&this->slidingDoor.dyna.actor == sGdfKickedShutter) {
+                // 2S2H "Play as Ganondorf": kicked open
+            } else if (this->doorType == DOORSHUTTER_TYPE_6) {
                 if (GameInteractor_Should(VB_DOOR_HEALTH_CHECK_FAIL,
                                           gSaveContext.save.saveInfo.playerData.healthCapacity <
                                               (DOORSHUTTER_GET_1F(&this->slidingDoor.dyna.actor) * 0x10),

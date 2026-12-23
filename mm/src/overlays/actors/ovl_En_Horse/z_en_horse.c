@@ -975,6 +975,10 @@ void EnHorse_Destroy(Actor* thisx, PlayState* play) {
         AudioSfx_StopByPos(&this->unk_218);
     }
     Skin_Free(&play->state, &this->skin);
+    if (this->gdfSkinReady) {
+        Skin_Free(&play->state, &this->gdfSkin); // 2S2H "Play as Ganondorf"
+        this->gdfSkinReady = false;
+    }
     Collider_DestroyCylinder(play, &this->colliderCylinder1);
     Collider_DestroyCylinder(play, &this->colliderCylinder2);
     Collider_DestroyJntSph(play, &this->colliderJntSph);
@@ -4702,13 +4706,128 @@ s32 func_80888D18(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s
     return false;
 }
 
+// ------------------------------------------------------------------------------------------------
+// 2S2H "Play as Ganondorf" (from the Ship of Harkinian mod): Epona is drawn as Ganondorf's black horse (the one from
+// Ocarina of Time's castle gate cutscene, read from oot.o2r). Only the look changes: Epona's skeleton keeps running all
+// of her logic (her limb positions place the rider, the hooves and the colliders), it just isn't drawn. The black
+// horse (the same rig with a few extra limbs, about 1.15 times bigger) plays its matching animation, kept in step with
+// Epona's, and is drawn instead. It has no jumping animations, so those use its gallop.
+// ------------------------------------------------------------------------------------------------
+s32 PlayAsGanondorf_UseGanonHorse(void);
+extern MtxF gSkinLimbMatrices[];
+
+#define dgHorseGanonSkel "__OTR__objects/object_horse_ganon/gHorseGanonSkel"
+#define dgHorseGanonIdleAnim "__OTR__objects/object_horse_ganon/gHorseGanonIdleAnim"
+#define dgHorseGanonWhinnyAnim "__OTR__objects/object_horse_ganon/gHorseGanonWhinnyAnim"
+#define dgHorseGanonWalkingAnim "__OTR__objects/object_horse_ganon/gHorseGanonWalkingAnim"
+#define dgHorseGanonTrottingAnim "__OTR__objects/object_horse_ganon/gHorseGanonTrottingAnim"
+#define dgHorseGanonGallopingAnim "__OTR__objects/object_horse_ganon/gHorseGanonGallopingAnim"
+#define dgHorseGanonRearingAnim "__OTR__objects/object_horse_ganon/gHorseGanonRearingAnim"
+static const ALIGN_ASSET(2) char gHorseGanonSkel[] = dgHorseGanonSkel;
+static const ALIGN_ASSET(2) char gHorseGanonIdleAnim[] = dgHorseGanonIdleAnim;
+static const ALIGN_ASSET(2) char gHorseGanonWhinnyAnim[] = dgHorseGanonWhinnyAnim;
+static const ALIGN_ASSET(2) char gHorseGanonWalkingAnim[] = dgHorseGanonWalkingAnim;
+static const ALIGN_ASSET(2) char gHorseGanonTrottingAnim[] = dgHorseGanonTrottingAnim;
+static const ALIGN_ASSET(2) char gHorseGanonGallopingAnim[] = dgHorseGanonGallopingAnim;
+static const ALIGN_ASSET(2) char gHorseGanonRearingAnim[] = dgHorseGanonRearingAnim;
+
+// In the order of Epona's animations (ENHORSE_ANIM_*)
+static AnimationHeader* sGanonHorseAnims[] = {
+    (AnimationHeader*)gHorseGanonIdleAnim,      (AnimationHeader*)gHorseGanonWhinnyAnim,
+    (AnimationHeader*)gHorseGanonWhinnyAnim,    (AnimationHeader*)gHorseGanonRearingAnim,
+    (AnimationHeader*)gHorseGanonWalkingAnim,   (AnimationHeader*)gHorseGanonTrottingAnim,
+    (AnimationHeader*)gHorseGanonGallopingAnim, (AnimationHeader*)gHorseGanonGallopingAnim,
+    (AnimationHeader*)gHorseGanonGallopingAnim,
+};
+
+#define GANON_HORSE_SADDLE_LIMB 36 // Epona's limb 30
+
+static s32 EnHorse_UseGanondorfHorse(EnHorse* this) {
+    return (this->type == HORSE_TYPE_EPONA) && PlayAsGanondorf_UseGanonHorse() && !(this->unk_1EC & 1);
+}
+
+s32 EnHorse_GetGanondorfSeat(Actor* horse, Vec3f* seat) {
+    EnHorse* this = (EnHorse*)horse;
+
+    if ((horse == NULL) || (horse->id != ACTOR_EN_HORSE) || !this->gdfSeatValid || !EnHorse_UseGanondorfHorse(this)) {
+        return false;
+    }
+    *seat = this->gdfSeatPos;
+    return true;
+}
+
+s32 EnHorse_GetGanondorfTail(Actor* horse, Vec3f* tail) {
+    EnHorse* this = (EnHorse*)horse;
+    s32 i;
+
+    if ((horse == NULL) || (horse->id != ACTOR_EN_HORSE) || !this->gdfSeatValid || !EnHorse_UseGanondorfHorse(this)) {
+        return false;
+    }
+    for (i = 0; i < 4; i++) {
+        tail[i] = this->gdfTail[i];
+    }
+    return true;
+}
+
+static void EnHorse_GanondorfHorsePostDraw(Actor* thisx, PlayState* play, Skin* skin) {
+    EnHorse* this = (EnHorse*)thisx;
+    // Epona's rider offset, scaled to the bigger horse
+    Vec3f seatOffset = { 690.0f, -1920.0f, 0.0f };
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    Vec3f tip = { 2746.0f, 0.0f, 0.0f };
+
+    Skin_GetLimbPos(skin, GANON_HORSE_SADDLE_LIMB, &seatOffset, &this->gdfSeatPos);
+    // (the tail: its three limbs' roots, and the tip at the end of the last one)
+    Skin_GetLimbPos(skin, 2, &zero, &this->gdfTail[0]);
+    Skin_GetLimbPos(skin, 3, &zero, &this->gdfTail[1]);
+    Skin_GetLimbPos(skin, 4, &zero, &this->gdfTail[2]);
+    Skin_GetLimbPos(skin, 4, &tip, &this->gdfTail[3]);
+    this->gdfSeatValid = true;
+}
+
+static void EnHorse_DrawGanondorfHorse(EnHorse* this, PlayState* play, s32 setTranslation) {
+    SkelAnime* epona = &this->skin.skelAnime;
+    SkelAnime* horse;
+    s32 idx = CLAMP(this->animIndex, 0, ARRAY_COUNT(sGanonHorseAnims) - 1);
+    f32 frac;
+
+    if (!this->gdfSkinReady) {
+        Skin_Init(&play->state, &this->gdfSkin, (SkeletonHeader*)gHorseGanonSkel,
+                  (AnimationHeader*)gHorseGanonIdleAnim);
+        this->gdfSkinReady = true;
+        this->gdfAnimIdx = -1;
+    }
+    horse = &this->gdfSkin.skelAnime;
+
+    // Same animation as Epona's, at the same point of it
+    if (this->gdfAnimIdx != idx) {
+        Animation_Change(horse, sGanonHorseAnims[idx], 0.0f, 0.0f, Animation_GetLastFrame(sGanonHorseAnims[idx]),
+                         ANIMMODE_ONCE, -3.0f);
+        this->gdfAnimIdx = idx;
+    }
+    frac = (epona->endFrame > 0.0f) ? (epona->curFrame / epona->endFrame) : 0.0f;
+    horse->curFrame = CLAMP(frac, 0.0f, 1.0f) * horse->endFrame;
+    horse->playSpeed = 0.0f;
+    SkelAnime_Update(horse);
+
+    // Epona's limbs (for the rider, hooves and colliders), without drawing her
+    Skin_ApplyAnimTransformations(&this->skin, gSkinLimbMatrices, &this->actor, setTranslation);
+    EnHorse_PostDraw(&this->actor, play, &this->skin);
+
+    // The black horse in her place
+    func_80138228(&this->actor, play, &this->gdfSkin, EnHorse_GanondorfHorsePostDraw, setTranslation);
+}
+
 void EnHorse_Draw(Actor* thisx, PlayState* play) {
     EnHorse* this = (EnHorse*)thisx;
 
+    this->gdfSeatValid = false;
     if (!(this->stateFlags & ENHORSE_INACTIVE) && (this->actor.update != func_8087D540)) {
         Gfx_SetupDL25_Opa(play->state.gfxCtx);
         this->stateFlags |= ENHORSE_DRAW;
-        if (!(this->unk_1EC & 1)) {
+        if (EnHorse_UseGanondorfHorse(this)) {
+            EnHorse_DrawGanondorfHorse(this, play, !(this->stateFlags & ENHORSE_JUMPING));
+        } else if (!(this->unk_1EC & 1)) {
             if (this->stateFlags & ENHORSE_JUMPING) {
                 func_80138258(&this->actor, play, &this->skin, EnHorse_PostDraw, EnHorse_OverrideLimbDraw, false);
             } else {
