@@ -14237,3 +14237,15 @@ s32 PlayerGdf_CanAct(Actor* thisx) {
 s32 PlayerGdf_IsHidden(Actor* thisx) {
     return (thisx != NULL) && ((BossGanon*)thisx)->playerHidden;
 }
+
+ActorProfile Player_Gdf_Profile = {
+    /**/ ACTOR_PLAYER_GDF,
+    /**/ ACTORCAT_MISC,
+    /**/ FLAGS,
+    /**/ GAMEPLAY_KEEP, // his files are read by name from oot.o2r, no object to load
+    /**/ sizeof(BossGanon),
+    /**/ BossGanon_Init,
+    /**/ BossGanon_Destroy,
+    /**/ BossGanon_Update,
+    /**/ BossGanon_Draw,
+};

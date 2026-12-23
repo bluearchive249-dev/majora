@@ -283,7 +283,7 @@ static s32 Rd_Build(PlayState* play, void** skeleton, Vec3s* jointTable) {
         if ((i < 0) || (i >= RD_MAX_LIMBS)) {
             return false;
         }
-        limb = SEGMENTED_TO_VIRTUAL(skeleton[i]);
+        limb = Lib_SegmentedToVirtual(skeleton[i]);
         if (limb == NULL) {
             return false;
         }
