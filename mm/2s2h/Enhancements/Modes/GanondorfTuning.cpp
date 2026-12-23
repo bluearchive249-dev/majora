@@ -77,7 +77,7 @@ void Refresh() {
     }
 }
 
-void Note(const std::string& key, const nlohmann::json& v) {
+void GdfNoteKey(const std::string& key, const nlohmann::json& v) {
     auto it = sUsed.find(key);
     if ((it == sUsed.end()) || (it->second != v)) {
         sUsed[key] = v;
@@ -94,7 +94,7 @@ extern "C" float GdfTune(const char* key, float def) {
     if ((it != sTune.end()) && it->is_number()) {
         v = it->get<float>();
     }
-    Note(key, v);
+    GdfNoteKey(key, v);
     return v;
 }
 
@@ -111,6 +111,6 @@ extern "C" float GdfTuneAt(const char* key, int index, float def) {
         arr.push_back(0);
     }
     arr[index] = v;
-    Note(key, arr);
+    GdfNoteKey(key, arr);
     return v;
 }
