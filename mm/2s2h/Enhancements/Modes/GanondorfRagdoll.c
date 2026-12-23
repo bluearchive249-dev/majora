@@ -6,6 +6,10 @@
 #include <math.h>
 #include <string.h>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 // SoH: "Play as Ganondorf", ragdolls for the ones he throws. See GanondorfRagdoll.h.
 //
 // The skeleton is read when the thrown actor is next drawn: each limb's joint (jointPos, in model units), its parent,
