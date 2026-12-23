@@ -59,6 +59,8 @@
 // 2S2H "Play as Ganondorf": every camera mode scales its distance and height from the player's height, so the camera
 // asks for Ganondorf's height instead while he's shown (Link's otherwise). PlayAsGanondorf.cpp
 f32 PlayAsGanondorf_GetCameraHeight(Player* player);
+// 2S2H "Play as Ganondorf": Z-targeted, the camera sits further back (Link's distances only fit Link)
+f32 PlayAsGanondorf_TargetCameraScale(Actor* focalActor);
 #define Player_GetHeight(player) PlayAsGanondorf_GetCameraHeight(player)
 
 #pragma increment_block_number "n64-us:128"
@@ -3599,8 +3601,8 @@ s32 Camera_Battle1(Camera* camera) {
 
         roData->yOffset =
             GET_NEXT_RO_DATA(values) * 0.01f * focalActorHeight * (0.8f - ((68.0f / focalActorHeight) * -0.2f));
-        roData->unk_04 = GET_NEXT_RO_DATA(values);
-        roData->unk_08 = GET_NEXT_RO_DATA(values);
+        roData->unk_04 = GET_NEXT_RO_DATA(values) * PlayAsGanondorf_TargetCameraScale(camera->focalActor);
+        roData->unk_08 = GET_NEXT_RO_DATA(values) * PlayAsGanondorf_TargetCameraScale(camera->focalActor);
         roData->unk_0C = GET_NEXT_RO_DATA(values);
         roData->unk_0C = 80.0f - (80.0f - roData->unk_0C);
         roData->unk_10 = GET_NEXT_RO_DATA(values);
@@ -3983,8 +3985,8 @@ s32 Camera_KeepOn1(Camera* camera) {
 
         roData->yOffset =
             GET_NEXT_SCALED_RO_DATA(values) * focalActorHeight * (0.8f - ((68.0f / focalActorHeight) * -0.2f));
-        roData->unk_04 = GET_NEXT_RO_DATA(values);
-        roData->unk_08 = GET_NEXT_RO_DATA(values);
+        roData->unk_04 = GET_NEXT_RO_DATA(values) * PlayAsGanondorf_TargetCameraScale(camera->focalActor);
+        roData->unk_08 = GET_NEXT_RO_DATA(values) * PlayAsGanondorf_TargetCameraScale(camera->focalActor);
         roData->unk_0C = GET_NEXT_RO_DATA(values);
         roData->unk_10 = GET_NEXT_RO_DATA(values);
         roData->unk_14 = GET_NEXT_RO_DATA(values);

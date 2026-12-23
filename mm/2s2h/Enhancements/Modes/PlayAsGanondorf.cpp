@@ -30,6 +30,7 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
 #include "GanondorfVoice.h"
+#include "GanondorfOotSfx.h"
 #include "GanondorfTuning.h"
 #include <SDL2/SDL.h>
 #include "2s2h/BenGui/Notification.h"
@@ -190,6 +191,7 @@ static void MountGanondorfAssets() {
 
     // His voice lines
     GanondorfVoice_Load([archive](const std::string& file) { return archive->LoadOotFile(file); });
+    GanondorfOotSfx_Load([archive](const std::string& file) { return archive->LoadOotFile(file); });
 }
 
 extern "C" s32 PlayAsGanondorf_AssetsReady(void) {
@@ -500,6 +502,8 @@ static void OnLinkUpdate(Actor* actor) {
     Player* player = (Player*)actor;
     Actor* gdf = FindPlayerGanondorf(play);
 
+    GanondorfOotSfx_Frame();
+
     if (!IsEnabled() || !sGdfAssetsMounted || (gSaveContext.gameMode != GAMEMODE_NORMAL)) {
         if (gdf != NULL) {
             Actor_Kill(gdf);
@@ -580,7 +584,13 @@ static void FilterLinkInput(Input* input) {
         }
     }
 
-    // R3: Z-targeting (Z sinks him while he levitates). Not with R held: R + R3 is the camera's switch
+    // R3: Z-targeting, and only R3 (Z itself only sinks him while he levitates: his levitation reads Z from the
+    // controller itself). Not with R held: R + R3 is the camera's switch
+    if (CVarGetInteger(CVAR_PLAY_AS_GANONDORF("R3Targeting"), 1)) {
+        input->cur.button &= ~BTN_Z;
+        input->press.button &= ~BTN_Z;
+        input->rel.button &= ~BTN_Z;
+    }
     {
         static bool sWasTargetHeld = false;
         bool held = CVarGetInteger(CVAR_PLAY_AS_GANONDORF("R3Targeting"), 1) && IsRightStickClicked() && !rHeld;
@@ -624,6 +634,16 @@ static void FilterLinkInput(Input* input) {
 // wider camera settings, so they have their own distance. Levitating, he's higher up.
 #define GDF_STANDING_CAMERA_HEIGHT 120.0f
 #define GDF_LEVITATING_CAMERA_HEIGHT 150.0f
+
+// Z-targeted (Camera_Battle1, Camera_KeepOn1): further back while he's out, as in Ship of Harkinian
+extern "C" f32 PlayAsGanondorf_TargetCameraScale(Actor* focalActor) {
+    PlayState* play = gPlayState;
+
+    if ((play == NULL) || (focalActor != &GET_PLAYER(play)->actor) || !ShouldHideLink(play)) {
+        return 1.0f;
+    }
+    return GdfTune("camera.ztarget_distance", 1.7f);
+}
 
 extern "C" f32 PlayAsGanondorf_GetCameraHeight(Player* player) {
     f32 height = Player_GetHeight(player);

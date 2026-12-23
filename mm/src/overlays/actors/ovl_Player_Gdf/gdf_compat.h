@@ -236,16 +236,24 @@ static GdfIntroCs gGdfIntroCs;
 
 // Engine functions Ocarina of Time names differently (or doesn't have)
 #define Actor_UpdateVelocityXYZ Actor_UpdateVelocityWithoutGravity
-#define Audio_PlaySfxGeneral AudioSfx_PlaySfx
+#ifndef GDF_SFX_ROUTE
+#define Audio_PlaySfxGeneral GdfSfx_General
+#endif
 #define Audio_QueueSeqCmd AudioSeq_QueueSeqCmd
-#define Audio_StopSfxByPosAndId AudioSfx_StopByPosAndId
+#ifndef GDF_SFX_ROUTE
+#define Audio_StopSfxByPosAndId GdfSfx_StopByPosAndId
+#endif
 #define EffectSsHitMark_SpawnFixedScale EffectSsHitmark_SpawnFixedScale
 #define EffectSsKiraKira_SpawnDispersed EffectSsKirakira_SpawnDispersed
 #define Matrix_MtxFToZYXRotS Matrix_MtxFToZYXRot
 #define Play_CameraSetAtEye Play_SetCameraAtEye
 #define Play_CameraSetFov Play_SetCameraFov
-#define Sfx_PlaySfxAtPos Audio_PlaySfx_AtPos
-#define Sfx_PlaySfxCentered Audio_PlaySfx
+#ifndef GDF_SFX_ROUTE // (GanondorfOotSfxRoute.c: the real ones)
+#define Sfx_PlaySfxAtPos GdfSfx_AtPos
+#define Sfx_PlaySfxCentered GdfSfx_Centered
+#define Audio_PlaySfx_AtPos GdfSfx_AtPos
+#define Audio_PlaySfx GdfSfx_Centered
+#endif
 #define func_80077D10 Lib_GetControlStickData
 #define func_800FA0B4 AudioSeq_GetActiveSeqId
 #define DEGF_TO_BINANG DEG_TO_BINANG
@@ -264,5 +272,14 @@ static inline void GdfDeadDb_Oot(struct PlayState* play, Vec3f* pos, Vec3f* vel,
     (void)sound;
     EffectSsDeadDb_Spawn(play, pos, vel, accel, &prim, &env, scale, scaleStep, life);
 }
+
+// His sounds are Ocarina of Time's (GanondorfOotSfx.cpp, from oot.o2r): the sound functions his code calls go through
+// these (GanondorfOotSfxRoute.c), which play the Ocarina of Time sound for his ids and pass the rest on
+void GdfSfx_General(u16 sfxId, Vec3f* pos, u8 token, f32* freqScale, f32* volume, s8* reverbAdd);
+void GdfSfx_AtPos(Vec3f* pos, u16 sfxId);
+void GdfSfx_Centered(u16 sfxId);
+void GdfSfx_StopByPosAndId(Vec3f* pos, u16 sfxId);
+s32 GdfSfx_Route(u16 sfxId, Vec3f* pos, f32 freq, f32 volume);
+#include "gdf_oot_sfx.h"
 
 #endif

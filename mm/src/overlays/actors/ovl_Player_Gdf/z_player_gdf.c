@@ -86,45 +86,45 @@ typedef struct {
 static const GdfSceneWind sGdfSceneWinds[] = {
     // Play as Ganondorf (2S2H): Termina's places
     // Open country
-    { SCENE_00KEIKOKU, "termina_field", 1.0f, 0.006f, 0.8f, 0.0f },
-    { SCENE_F01, "romani_ranch", 0.8f, 0.005f, 0.6f, 0.0f },
-    { SCENE_ROMANYMAE, "milk_road", 0.8f, 0.005f, 0.6f, 0.0f },
-    { SCENE_30GYOSON, "great_bay_coast", 1.1f, 0.008f, 0.9f, 0.0f }, // the sea wind
-    { SCENE_31MISAKI, "zora_cape", 1.2f, 0.009f, 1.0f, 0.0f },
-    { SCENE_TORIDE, "pirates_fortress_exterior", 1.0f, 0.008f, 0.8f, 0.0f },
-    { SCENE_20SICHITAI, "southern_swamp", 0.4f, 0.004f, 0.4f, 0.0f },
-    { SCENE_20SICHITAI2, "southern_swamp_clear", 0.4f, 0.004f, 0.4f, 0.0f },
-    { SCENE_21MITURINMAE, "woodfall", 0.6f, 0.005f, 0.5f, 0.0f },
-    { SCENE_17SETUGEN, "path_to_mountain_village", 1.4f, 0.012f, 1.1f, 0.0f },
-    { SCENE_17SETUGEN2, "path_to_mountain_village_spring", 0.7f, 0.005f, 0.5f, 0.0f },
-    { SCENE_10YUKIYAMANOMURA, "mountain_village", 1.2f, 0.01f, 1.0f, 0.0f }, // the endless winter
-    { SCENE_10YUKIYAMANOMURA2, "mountain_village_spring", 0.6f, 0.005f, 0.5f, 0.0f },
-    { SCENE_11GORONNOSATO, "goron_village", 0.9f, 0.008f, 0.8f, 0.0f },
-    { SCENE_11GORONNOSATO2, "goron_village_spring", 0.5f, 0.004f, 0.4f, 0.0f },
-    { SCENE_13HUBUKINOMITI, "path_to_snowhead", 1.8f, 0.015f, 1.4f, 0.0f }, // the blizzard
-    { SCENE_12HAKUGINMAE, "snowhead", 1.6f, 0.014f, 1.3f, 0.2f },
-    { SCENE_IKANAMAE, "road_to_ikana", 1.1f, 0.008f, 0.9f, 0.0f },
-    { SCENE_IKANA, "ikana_canyon", 1.0f, 0.008f, 0.9f, 0.2f },
-    { SCENE_BOTI, "ikana_graveyard", 0.6f, 0.008f, 0.8f, 0.0f },
-    { SCENE_F40, "stone_tower", 1.6f, 0.014f, 1.3f, 0.3f },
-    { SCENE_F41, "stone_tower_inverted", 1.6f, 0.014f, 1.3f, 0.3f },
-    { SCENE_CLOCKTOWER, "south_clock_town", 0.5f, 0.005f, 0.5f, 0.0f },
-    { SCENE_TOWN, "east_clock_town", 0.5f, 0.005f, 0.5f, 0.0f },
-    { SCENE_BACKTOWN, "north_clock_town", 0.5f, 0.005f, 0.5f, 0.0f },
-    { SCENE_ICHIBA, "west_clock_town", 0.5f, 0.005f, 0.5f, 0.0f },
-    { SCENE_OKUJOU, "clock_tower_rooftop", 1.6f, 0.015f, 1.4f, 0.4f }, // the moon's pull
-    { SCENE_SOUGEN, "the_moon", 0.3f, 0.004f, 0.4f, 0.0f },
-    { SCENE_INISIE_BS, "twinmold_arena", 0.8f, 0.01f, 0.9f, 0.2f },
+    { SCENE_00KEIKOKU, "termina_field", 0.3f, 0.003f, 0.24f, 0.0f },
+    { SCENE_F01, "romani_ranch", 0.24f, 0.0025f, 0.18f, 0.0f },
+    { SCENE_ROMANYMAE, "milk_road", 0.24f, 0.0025f, 0.18f, 0.0f },
+    { SCENE_30GYOSON, "great_bay_coast", 0.33f, 0.004f, 0.27f, 0.0f }, // the sea wind
+    { SCENE_31MISAKI, "zora_cape", 0.36f, 0.0045f, 0.3f, 0.0f },
+    { SCENE_TORIDE, "pirates_fortress_exterior", 0.3f, 0.004f, 0.24f, 0.0f },
+    { SCENE_20SICHITAI, "southern_swamp", 0.12f, 0.002f, 0.12f, 0.0f },
+    { SCENE_20SICHITAI2, "southern_swamp_clear", 0.12f, 0.002f, 0.12f, 0.0f },
+    { SCENE_21MITURINMAE, "woodfall", 0.18f, 0.0025f, 0.15f, 0.0f },
+    { SCENE_17SETUGEN, "path_to_mountain_village", 0.42f, 0.006f, 0.33f, 0.0f },
+    { SCENE_17SETUGEN2, "path_to_mountain_village_spring", 0.21f, 0.0025f, 0.15f, 0.0f },
+    { SCENE_10YUKIYAMANOMURA, "mountain_village", 0.36f, 0.005f, 0.3f, 0.0f }, // the endless winter
+    { SCENE_10YUKIYAMANOMURA2, "mountain_village_spring", 0.18f, 0.0025f, 0.15f, 0.0f },
+    { SCENE_11GORONNOSATO, "goron_village", 0.27f, 0.004f, 0.24f, 0.0f },
+    { SCENE_11GORONNOSATO2, "goron_village_spring", 0.15f, 0.002f, 0.12f, 0.0f },
+    { SCENE_13HUBUKINOMITI, "path_to_snowhead", 0.54f, 0.0075f, 0.42f, 0.0f }, // the blizzard
+    { SCENE_12HAKUGINMAE, "snowhead", 0.48f, 0.007f, 0.39f, 0.2f },
+    { SCENE_IKANAMAE, "road_to_ikana", 0.33f, 0.004f, 0.27f, 0.0f },
+    { SCENE_IKANA, "ikana_canyon", 0.3f, 0.004f, 0.27f, 0.2f },
+    { SCENE_BOTI, "ikana_graveyard", 0.18f, 0.004f, 0.24f, 0.0f },
+    { SCENE_F40, "stone_tower", 0.48f, 0.007f, 0.39f, 0.3f },
+    { SCENE_F41, "stone_tower_inverted", 0.48f, 0.007f, 0.39f, 0.3f },
+    { SCENE_CLOCKTOWER, "south_clock_town", 0.15f, 0.0025f, 0.15f, 0.0f },
+    { SCENE_TOWN, "east_clock_town", 0.15f, 0.0025f, 0.15f, 0.0f },
+    { SCENE_BACKTOWN, "north_clock_town", 0.15f, 0.0025f, 0.15f, 0.0f },
+    { SCENE_ICHIBA, "west_clock_town", 0.15f, 0.0025f, 0.15f, 0.0f },
+    { SCENE_OKUJOU, "clock_tower_rooftop", 0.48f, 0.0075f, 0.42f, 0.4f }, // the moon's pull
+    { SCENE_SOUGEN, "the_moon", 0.09f, 0.002f, 0.12f, 0.0f },
+    { SCENE_INISIE_BS, "twinmold_arena", 0.24f, 0.005f, 0.27f, 0.2f },
     // Indoors: little steady air, but drafts through cracks and opened walls
-    { SCENE_MITURIN, "woodfall_temple", 0.1f, 0.005f, 0.5f, 0.0f },
-    { SCENE_HAKUGIN, "snowhead_temple", 0.2f, 0.008f, 0.7f, 0.0f },
-    { SCENE_SEA, "great_bay_temple", 0.05f, 0.002f, 0.3f, 0.0f },
-    { SCENE_INISIE_N, "stone_tower_temple", 0.15f, 0.008f, 0.7f, 0.0f },
-    { SCENE_INISIE_R, "stone_tower_temple_inverted", 0.15f, 0.008f, 0.7f, 0.3f },
-    { SCENE_MITURIN_BS, "odolwa_arena", 0.2f, 0.006f, 0.6f, 0.0f },
-    { SCENE_HAKUGIN_BS, "goht_arena", 0.4f, 0.008f, 0.8f, 0.0f },
-    { SCENE_SEA_BS, "gyorg_arena", 0.1f, 0.004f, 0.4f, 0.0f },
-    { SCENE_LAST_BS, "majora_arena", 0.4f, 0.01f, 0.9f, 0.0f },
+    { SCENE_MITURIN, "woodfall_temple", 0.03f, 0.0025f, 0.15f, 0.0f },
+    { SCENE_HAKUGIN, "snowhead_temple", 0.06f, 0.004f, 0.21f, 0.0f },
+    { SCENE_SEA, "great_bay_temple", 0.015f, 0.001f, 0.09f, 0.0f },
+    { SCENE_INISIE_N, "stone_tower_temple", 0.045f, 0.004f, 0.21f, 0.0f },
+    { SCENE_INISIE_R, "stone_tower_temple_inverted", 0.045f, 0.004f, 0.21f, 0.3f },
+    { SCENE_MITURIN_BS, "odolwa_arena", 0.06f, 0.003f, 0.18f, 0.0f },
+    { SCENE_HAKUGIN_BS, "goht_arena", 0.12f, 0.004f, 0.24f, 0.0f },
+    { SCENE_SEA_BS, "gyorg_arena", 0.03f, 0.002f, 0.12f, 0.0f },
+    { SCENE_LAST_BS, "majora_arena", 0.12f, 0.005f, 0.27f, 0.0f },
 };
 
 // A random wind for the weather: in each place as that place's air is (above), anywhere else outdoors a wandering
@@ -5478,10 +5478,6 @@ s32 BossGanon_Player_ShouldHideAnyForm(PlayState* play) {
     if (player->stateFlags1 & PLAYER_STATE1_FIRST_PERSON) {
         return true;
     }
-    // Riding Epona (his horse isn't ported yet)
-    if (player->stateFlags1 & PLAYER_STATE1_ON_HORSE) {
-        return true;
-    }
     // Link isn't drawn either
     if (player->stateFlags2 & PLAYER_STATE2_DISABLE_DRAW) {
         return true;
@@ -5842,6 +5838,12 @@ static ColliderQuadInit sPlayerSwordQuadInit = {
         OCELEM_NONE,
     },
     { { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } } },
+};
+
+// A dark trail behind the blade
+static EffectBlureInit2 sPlayerSwordBlureInit = {
+    0, 8, 0, { 200, 120, 255, 255 }, { 90, 0, 140, 160 }, { 60, 0, 100, 0 }, { 30, 0, 60, 0 }, 6,
+    0, 2, 0, { 200, 120, 255, 255 }, { 90, 0, 140, 160 },
 };
 
 // ---- Quaternion blending of joint rotations ----------------------------------------------------
@@ -8208,16 +8210,9 @@ static const Vec3s sGdfClipLadderTop[34][13] = {
 
 void BossGanon_Player_Dance(BossGanon* this, PlayState* play);
 void BossGanon_Player_SetupFloat(BossGanon* this, PlayState* play);
-static f32 sGdfDanceClock = 0.0f; // without the song: his own count, in seconds
 
 void BossGanon_Player_SetupDance(BossGanon* this, PlayState* play) {
-    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
-    Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -6.0f);
-    this->actionFunc = BossGanon_Player_Dance;
-    this->playerSwordTimer = 0;
-    this->playerWalkWeight = 0.0f;
-    sGdfDanceClock = 0.0f;
-    GanondorfDance_Start();
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
 
 void BossGanon_Player_Dance(BossGanon* this, PlayState* play) {
@@ -9848,7 +9843,11 @@ void BossGanon_Player_Init(BossGanon* this, PlayState* play) {
     this->playerFloorY = player->actor.floorHeight;
     Collider_InitQuad(play, &this->playerSwordQuad);
     Collider_SetQuad(play, &this->playerSwordQuad, thisx, &sPlayerSwordQuadInit);
-    sPlayerSwordState = GDF_SWORD_OFF; // Play as Ganondorf (2S2H): his sword and trident aren't ported yet
+    this->playerSwordBlure = TOTAL_EFFECT_COUNT;
+    Effect_Add(play, &this->playerSwordBlure, EFFECT_BLURE2, 0, 0, &sPlayerSwordBlureInit);
+    if (!CVarGetInteger(CVAR_PLAY_AS_GDF("SwordStance"), 1)) {
+        sPlayerSwordState = GDF_SWORD_OFF;
+    }
     this->playerPrevInvincibilityTimer = player->invincibilityTimer;
     this->playerOrganSink = GDF_ORGAN_SINK_DEPTH;
     this->triforceType = GDF_TRIFORCE_DORF;
@@ -14135,6 +14134,9 @@ void PlayerGdf_PlaySfx(Actor* actor, u16 sfxId) {
         if ((line < GDF_VOICE_MAX) && !GanondorfVoice_Play(line, &actor->projectedPos)) {
             Actor_PlaySfx(actor, sStandIns[line]);
         }
+        return;
+    }
+    if (GdfSfx_Route(sfxId, &actor->projectedPos, 1.0f, 1.0f)) {
         return;
     }
     Actor_PlaySfx(actor, sfxId);

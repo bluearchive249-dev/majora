@@ -13,7 +13,11 @@
 #include "overlays/actors/ovl_Player_Gdf/gdf_oot_extra.h"
 #include "assets/objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/actors/ovl_Player_Gdf/gdf_compat.h"
-#define Audio_PlayActorSound2 Actor_PlaySfx
+// (the cape's own angle math is right with Majora's Mask's atan2 as it is: gdf_compat.h's swap is for his code)
+#undef Math_Atan2F
+#undef Math_Atan2S
+#define Audio_PlayActorSound2 PlayerGdf_PlaySfx
+void PlayerGdf_PlaySfx(Actor* actor, u16 sfxId);
 
 // BenPort.cpp
 Vtx* ResourceMgr_LoadVtxByName(char* path);
