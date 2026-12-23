@@ -249,10 +249,38 @@ typedef struct BossGanon {
 
 // SoH: "Play as Ganondorf"
 s32 BossGanon_Player_IsBusy(Actor* thisx);
+s32 BossGanon_Player_BusyReason(Actor* thisx); // (for the log: which busy action, 0 none)
+void BossGanon_Player_DrawHeroArmor(PlayState* play, MtxF* upper); // the Legendary Hero's armour, on his upper body
+// The Legendary Hero's Light Aura against the Dark Aura: whether it's up; pressed smaller (returns how much is left,
+// 1 full); broken (he's out of it, and can't raise it again for "lockout" frames)
+s32 BossGanon_Player_InDarkAura(void);
+void BossGanon_Player_StartTumble(s16 frames); // struck out of the air by the Legendary Hero's flight: down, stunned
+s32 BossGanon_Player_LightStunned(void);
+s32 BossGanon_Player_Tumbling(void);
+s32 BossGanon_Player_MeleeAttacking(void);
+Actor* BossGanon_Player_Actor(void);
+s32 BossGanon_Player_BladeSwinging(void);
+s32 BossGanon_Player_SuperArmored(void);
+extern Vec3f gGdfPoundPos; // his ground pound's last impact, and its frame (play->gameplayFrames)
+extern u32 gGdfPoundFrame;
+void BossGanon_Player_Clash(PlayState* play);
+f32 BossGanon_Player_PressDarkAura(PlayState* play, f32 shrink);
+f32 BossGanon_Player_CrackDarkAura(PlayState* play, f32 amount);
+f32 BossGanon_Player_DarkAuraCrack(void);
+void BossGanon_Player_BreakDarkAura(PlayState* play, s16 lockout);
 s32 BossGanon_Player_IsHolding(void);
 s32 BossGanon_Player_InStance(void);                              // his sword or trident is out
 s32 BossGanon_Player_TryBreakKick(Actor* thisx, PlayState* play); // A at a shut door: he kicks it in
 s32 BossGanon_Player_IsPhantom(void);
+s32 BossGanon_Player_GoronLook(void); // the Goron Tunic look: Iron Knuckle armour and a burning cape
+s32 BossGanon_Player_ZoraLook(void);  // the Zora Tunic look: a mage, with a great cape of ice
+s32 BossGanon_Player_RobeHoodOn(void);
+s32 BossGanon_Player_KnightLook(void);
+void BossGanon_Player_PlateMaterialExt(Gfx** gfx, s32 trim); // the knight armour's plate material
+s32 BossGanon_Player_ArmorBackPoint(Vec3f* world, Vec3f* out); // where the cape's mount meets his back armour
+s32 BossGanon_Player_PieceAdjustPoints(const char* piece, Vec3f* points, s32 count); // "<piece>.rot/.scale_xyz/.offset"
+s32 BossGanon_Player_HelmetOn(void);   // the knight's helmet: Phantom Ganon's head in the armour's metal
+s32 BossGanon_Player_GetNeckFront(Vec3f* out); // where the cape's clasp chain crosses his throat // either tunic's Iron Knuckle armour // the mage robe's hood (GanondorfHood.cpp)
 // The guards hunt him (he murdered someone in the market and hasn't left by the drawbridge)
 s32 BossGanon_Player_IsWanted(void);
 // Killing NPCs (option): attack volumes from Ganon's form, and the check itself
@@ -266,6 +294,8 @@ s32 BossGanon_Player_AuraReaches(PlayState* play, Actor* boss, Vec3f* pos);
 void BossGanon_Player_AuraFakeHit(Collider* col, ColliderInfo* elem, u32 dmgFlags);
 s32 BossGanon_Player_SwallowLightBall(PlayState* play, Vec3f* pos, f32 radius);
 s32 BossGanon_Player_IsHidden(Actor* thisx);
+// The player's Ganondorf in control (his cape and effects are his), or NULL
+Actor* BossGanon_Player_GetMain(void);
 s32 BossGanon_IsPlayerAttack(Actor* actor);
 s32 BossGanon_Player_CanAct(Actor* thisx);
 s32 BossGanon_Player_IsCapeUp(Actor* thisx);

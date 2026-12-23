@@ -8,6 +8,7 @@
 #include "oot/objects/object_ganon_anime1/object_ganon_anime1.h"
 #include "oot/objects/object_ganon_anime2/object_ganon_anime2.h"
 #include "oot/objects/object_gndd/object_gndd.h"
+#include "assets/objects/gameplay_keep/gameplay_keep.h"
 #include <libultraship/bridge/resourcebridge.h>
 
 // SoH: "Play as Ganondorf", Invasion mode: every sound the player's Ganondorf (or his light balls) makes is also noted
@@ -20,6 +21,7 @@ void PlayerGdf_PlaySfx(Actor* actor, u16 sfxId);
 #include <string.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 
+
 #define FLAGS                                                                                 \
     (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_HOSTILE | ACTOR_FLAG_UPDATE_CULLING_DISABLED | \
      ACTOR_FLAG_DRAW_CULLING_DISABLED)
@@ -28,44 +30,16 @@ void BossGanon_Init(Actor* thisx, PlayState* play);
 void BossGanon_Destroy(Actor* thisx, PlayState* play);
 void BossGanon_Update(Actor* thisx, PlayState* play);
 void BossGanon_Draw(Actor* thisx, PlayState* play);
-void func_808E1EB4(Actor* thisx, PlayState* play); // update
-void func_808E2544(Actor* thisx, PlayState* play); // update
 void BossGanon_LightBall_Update(Actor* thisx, PlayState* play);
-void func_808E229C(Actor* thisx, PlayState* play); // draw
 void func_808E324C(Actor* thisx, PlayState* play); // draw
 void BossGanon_LightBall_Draw(Actor* thisx, PlayState* play);
-void BossGanon_Reset(void);
-
-void BossGanon_SetupIntroCutscene(BossGanon* this, PlayState* play);
-void BossGanon_SetupTowerCutscene(BossGanon* this, PlayState* play);
-void BossGanon_IntroCutscene(BossGanon* this, PlayState* play);
-void BossGanon_DeathAndTowerCutscene(BossGanon* this, PlayState* play);
-void BossGanon_Wait(BossGanon* this, PlayState* play);
-void BossGanon_ChargeLightBall(BossGanon* this, PlayState* play);
-void BossGanon_PlayTennis(BossGanon* this, PlayState* play);
-void BossGanon_PoundFloor(BossGanon* this, PlayState* play);
-void BossGanon_ChargeBigMagic(BossGanon* this, PlayState* play);
-void BossGanon_Block(BossGanon* this, PlayState* play);
-void BossGanon_HitByLightBall(BossGanon* this, PlayState* play);
-void BossGanon_Vulnerable(BossGanon* this, PlayState* play);
-void BossGanon_Damaged(BossGanon* this, PlayState* play);
-
-void BossGanon_SetupWait(BossGanon* this, PlayState* play);
-void BossGanon_SetupChargeLightBall(BossGanon* this, PlayState* play);
-void BossGanon_SetupPlayTennis(BossGanon* this, PlayState* play);
 
 void BossGanon_DrawEffects(PlayState* play);
 void BossGanon_UpdateEffects(PlayState* play);
 
-s32 BossGanon_CheckFallingPlatforms(BossGanon* this, PlayState* play, Vec3f* checkPos);
-
 // SoH: "Play as Ganondorf"
-// (also another player's Ganondorf in Invasion mode, drawn the same way: his puppet only takes its pose from the
-// network)
+// (also another player's Ganondorf in Invasion mode, drawn the same way: his puppet only takes its pose from the network)
 #define GDF_IS_PLAYER(dorf) (((dorf)->actor.params == GDF_PARAMS_PLAYER) || ((dorf)->actor.params == GDF_PARAMS_PUPPET))
-void BossGanon_Puppet_Init(BossGanon* this, PlayState* play);
-void BossGanon_Puppet_Update(Actor* thisx, PlayState* play);
-void BossGanon_PuppetBall_Init(BossGanon* this, PlayState* play);
 void BossGanon_LightBall_Draw(Actor* thisx, PlayState* play);
 void func_808E324C(Actor* thisx, PlayState* play);
 // The arena floor is at y = 0. Outside the arena, use the floor under Link.
@@ -79,26 +53,176 @@ static void BossGanon_Player_DrawOrgan(BossGanon* this, PlayState* play);
 static void BossGanon_Player_DrawDarkAura(BossGanon* this, PlayState* play);
 static void BossGanon_Player_ReleaseOrganCam(BossGanon* this, PlayState* play);
 static void BossGanon_Player_DrawCrawlFlame(BossGanon* this, PlayState* play);
-static void BossGanon_Init_Impl(Actor* thisx, PlayState* play);
-static void BossGanon_Update_Impl(Actor* thisx, PlayState* play);
 static void BossGanon_Draw_Impl(Actor* thisx, PlayState* play);
 static void BossGanon_Player_DrawSword(struct BossGanon* this, PlayState* play);
 static void BossGanon_Player_DrawPhantom(BossGanon* this, PlayState* play, MtxF* base);
 static void BossGanon_Player_ApplyDoorKick(BossGanon* this, PlayState* play);
 static void BossGanon_Player_ApplyBreakKick(BossGanon* this, PlayState* play);
 static s16 sGdfBreakTimer = 0; // kicking in a locked door, bars or a grate
-static Actor* sGdfBreakTarget = NULL;
+static u8 sGdfTridentWhirring = false; // its flying sound is playing
+static f32 sGdfTridentWind = 0.0f;      // the trident stance's wind in his cape (0 still, 1 full)
+static u8 sGdfTridentGuard = false;     // guarding with his cape in the trident stance (the wind drops)
+static u8 sGdfTridentStance = false;    // he holds his trident drawn (set each frame by his update)
+static u8 sGdfCapeWindOn = false;       // the wind in his cape: the trident stance, and (cape_wind.*) his others
+extern PlayState* gPlayState;
+// The weather's wind (random, outdoors; next to none indoors): where it blows from now, how hard, and where it's going
+static f32 sGdfWeatherYaw = 0.0f;
+static f32 sGdfWeatherStr = 0.0f;
+static f32 sGdfWeatherYawTo = 0.0f;
+static f32 sGdfWeatherStrTo = 0.0f;
+static s16 sGdfWeatherTimer = 0;
+static s16 sGdfWeatherGust = 0;
+
+// Each place's own wind: how hard it blows steadily, how often a gust comes and how hard, and any rising air
+typedef struct {
+    s16 scene;
+    const char* name; // its key: wind.scene.<name> = [steady, gust chance, gust, updraft] (any one -1: the general value)
+    f32 steady;
+    f32 gustChance;
+    f32 gust;
+    f32 updraft;
+} GdfSceneWind;
+
+static const GdfSceneWind sGdfSceneWinds[] = {
+    // Play as Ganondorf (2S2H): Termina's places
+    // Open country
+    { SCENE_00KEIKOKU, "termina_field", 1.0f, 0.006f, 0.8f, 0.0f },
+    { SCENE_F01, "romani_ranch", 0.8f, 0.005f, 0.6f, 0.0f },
+    { SCENE_ROMANYMAE, "milk_road", 0.8f, 0.005f, 0.6f, 0.0f },
+    { SCENE_30GYOSON, "great_bay_coast", 1.1f, 0.008f, 0.9f, 0.0f }, // the sea wind
+    { SCENE_31MISAKI, "zora_cape", 1.2f, 0.009f, 1.0f, 0.0f },
+    { SCENE_TORIDE, "pirates_fortress_exterior", 1.0f, 0.008f, 0.8f, 0.0f },
+    { SCENE_20SICHITAI, "southern_swamp", 0.4f, 0.004f, 0.4f, 0.0f },
+    { SCENE_20SICHITAI2, "southern_swamp_clear", 0.4f, 0.004f, 0.4f, 0.0f },
+    { SCENE_21MITURINMAE, "woodfall", 0.6f, 0.005f, 0.5f, 0.0f },
+    { SCENE_17SETUGEN, "path_to_mountain_village", 1.4f, 0.012f, 1.1f, 0.0f },
+    { SCENE_17SETUGEN2, "path_to_mountain_village_spring", 0.7f, 0.005f, 0.5f, 0.0f },
+    { SCENE_10YUKIYAMANOMURA, "mountain_village", 1.2f, 0.01f, 1.0f, 0.0f }, // the endless winter
+    { SCENE_10YUKIYAMANOMURA2, "mountain_village_spring", 0.6f, 0.005f, 0.5f, 0.0f },
+    { SCENE_11GORONNOSATO, "goron_village", 0.9f, 0.008f, 0.8f, 0.0f },
+    { SCENE_11GORONNOSATO2, "goron_village_spring", 0.5f, 0.004f, 0.4f, 0.0f },
+    { SCENE_13HUBUKINOMITI, "path_to_snowhead", 1.8f, 0.015f, 1.4f, 0.0f }, // the blizzard
+    { SCENE_12HAKUGINMAE, "snowhead", 1.6f, 0.014f, 1.3f, 0.2f },
+    { SCENE_IKANAMAE, "road_to_ikana", 1.1f, 0.008f, 0.9f, 0.0f },
+    { SCENE_IKANA, "ikana_canyon", 1.0f, 0.008f, 0.9f, 0.2f },
+    { SCENE_BOTI, "ikana_graveyard", 0.6f, 0.008f, 0.8f, 0.0f },
+    { SCENE_F40, "stone_tower", 1.6f, 0.014f, 1.3f, 0.3f },
+    { SCENE_F41, "stone_tower_inverted", 1.6f, 0.014f, 1.3f, 0.3f },
+    { SCENE_CLOCKTOWER, "south_clock_town", 0.5f, 0.005f, 0.5f, 0.0f },
+    { SCENE_TOWN, "east_clock_town", 0.5f, 0.005f, 0.5f, 0.0f },
+    { SCENE_BACKTOWN, "north_clock_town", 0.5f, 0.005f, 0.5f, 0.0f },
+    { SCENE_ICHIBA, "west_clock_town", 0.5f, 0.005f, 0.5f, 0.0f },
+    { SCENE_OKUJOU, "clock_tower_rooftop", 1.6f, 0.015f, 1.4f, 0.4f }, // the moon's pull
+    { SCENE_SOUGEN, "the_moon", 0.3f, 0.004f, 0.4f, 0.0f },
+    { SCENE_INISIE_BS, "twinmold_arena", 0.8f, 0.01f, 0.9f, 0.2f },
+    // Indoors: little steady air, but drafts through cracks and opened walls
+    { SCENE_MITURIN, "woodfall_temple", 0.1f, 0.005f, 0.5f, 0.0f },
+    { SCENE_HAKUGIN, "snowhead_temple", 0.2f, 0.008f, 0.7f, 0.0f },
+    { SCENE_SEA, "great_bay_temple", 0.05f, 0.002f, 0.3f, 0.0f },
+    { SCENE_INISIE_N, "stone_tower_temple", 0.15f, 0.008f, 0.7f, 0.0f },
+    { SCENE_INISIE_R, "stone_tower_temple_inverted", 0.15f, 0.008f, 0.7f, 0.3f },
+    { SCENE_MITURIN_BS, "odolwa_arena", 0.2f, 0.006f, 0.6f, 0.0f },
+    { SCENE_HAKUGIN_BS, "goht_arena", 0.4f, 0.008f, 0.8f, 0.0f },
+    { SCENE_SEA_BS, "gyorg_arena", 0.1f, 0.004f, 0.4f, 0.0f },
+    { SCENE_LAST_BS, "majora_arena", 0.4f, 0.01f, 0.9f, 0.0f },
+};
+
+// A random wind for the weather: in each place as that place's air is (above), anywhere else outdoors a wandering
+// wind and indoors next to none; now and then a gust (indoors a draft from some crack, from any side). It blows his
+// cape the world's way, on top of a stance's wind
+static void BossGanon_Player_UpdateWeather(EnGanonMant* cape) {
+    PlayState* play = gPlayState;
+    u8 outdoors;
+    f32 steady;
+    f32 gustChance;
+    f32 gustStr;
+    f32 updraft = 0.0f;
+    f32 push;
+    s32 i;
+
+    if ((play == NULL) || (cape == NULL)) {
+        return;
+    }
+    if (GdfTune("wind.random", 1.0f) == 0.0f) {
+        cape->worldWindX = cape->worldWindZ = cape->worldWindLift = 0.0f;
+        return;
+    }
+    outdoors = (play->skyboxId == SKYBOX_NORMAL_SKY) && !play->envCtx.skyboxDisabled;
+    steady = outdoors ? GdfTune("wind.outdoor", 1.0f) : GdfTune("wind.indoor", 0.08f);
+    gustChance = GdfTune("wind.gust_chance", 0.006f);
+    gustStr = steady * (GdfTune("wind.gust", 1.8f) - 1.0f);
+    for (i = 0; i < ARRAY_COUNT(sGdfSceneWinds); i++) {
+        const GdfSceneWind* w = &sGdfSceneWinds[i];
+
+        if (w->scene == play->sceneId) {
+            char key[64];
+
+            snprintf(key, sizeof(key), "wind.scene.%s", w->name);
+            f32 v;
+
+            snprintf(key, sizeof(key), "wind.scene.%s", w->name);
+            // (a gust's strength follows this place's steady wind unless it's set itself)
+            if ((v = GdfTuneAt(key, 0, w->steady)) >= 0.0f) {
+                gustStr *= (steady > 0.0f) ? (v / steady) : 0.0f;
+                steady = v;
+            }
+            if ((v = GdfTuneAt(key, 1, w->gustChance)) >= 0.0f) {
+                gustChance = v;
+            }
+            if ((v = GdfTuneAt(key, 2, w->gust)) >= 0.0f) {
+                gustStr = v;
+            }
+            if ((v = GdfTuneAt(key, 3, w->updraft)) >= 0.0f) {
+                updraft = v;
+            }
+            break;
+        }
+    }
+
+    // A new way and strength to drift toward, every few seconds
+    if (--sGdfWeatherTimer <= 0) {
+        sGdfWeatherTimer = (s16)(GdfTune("wind.change_frames", 120.0f) * (0.5f + Rand_ZeroOne()));
+        sGdfWeatherYawTo = sGdfWeatherYaw + Rand_CenteredFloat(GdfTune("wind.turn_deg", 120.0f)) * (M_PI / 180.0f);
+        sGdfWeatherStrTo = steady * (0.25f + 0.75f * Rand_ZeroOne());
+    }
+    // Gusts: a sudden blow, a second or so (indoors from wherever the crack is)
+    if ((sGdfWeatherGust <= 0) && (Rand_ZeroOne() < gustChance)) {
+        sGdfWeatherGust = (s16)(15 + Rand_ZeroFloat(25.0f));
+        if (!outdoors) {
+            sGdfWeatherYaw = sGdfWeatherYawTo = Rand_ZeroFloat(2.0f * M_PI);
+        }
+    }
+    if (sGdfWeatherGust > 0) {
+        sGdfWeatherGust--;
+    }
+    Math_ApproachF(&sGdfWeatherYaw, sGdfWeatherYawTo, 0.03f, 0.02f);
+    Math_ApproachF(&sGdfWeatherStr, sGdfWeatherStrTo + ((sGdfWeatherGust > 0) ? gustStr : 0.0f),
+                   (sGdfWeatherGust > 0) ? 0.25f : 0.06f, 0.08f);
+    // (and a flicker in it, never perfectly steady)
+    push = GdfTune("wind.push", 3.0f) * sGdfWeatherStr *
+           (1.0f + 0.25f * sinf((f32)play->gameplayFrames * 0.31f) + 0.15f * sinf((f32)play->gameplayFrames * 0.83f));
+    cape->worldWindX = sinf(sGdfWeatherYaw) * push;
+    cape->worldWindZ = cosf(sGdfWeatherYaw) * push;
+    cape->worldWindLift = MIN(GdfTune("wind.lift", 1.5f) * sGdfWeatherStr + updraft, GdfTune("wind.max_lift", 2.8f));
+}
+static s32 BossGanon_Player_TridentHeld(BossGanon* this);
+static void BossGanon_Player_TridentHand(BossGanon* this, Vec3s* rot);
+static void BossGanon_Player_TridentStanceRot(BossGanon* this, u8 mode);
+static void BossGanon_Player_PoseKeys(BossGanon* this, s32 limbIndex, Vec3s* rot);
+static s16 sGdfRoamHold = 0;     // frames left to leave him standing on his own where he is (the Door of Time)
+static s32 BossGanon_Player_UnderArmor(s32 limbIndex);
+static void BossGanon_Player_DrawWarlockFire(BossGanon* this, PlayState* play);
+static void BossGanon_Player_FootDust(BossGanon* this, PlayState* play, f32 side, f32 speed);
 static void BossGanon_Player_ApplyDoorDuck(BossGanon* this, PlayState* play);
 static void BossGanon_Player_UpdateBodyguards(BossGanon* this, PlayState* play);
 static void BossGanon_Player_ApplyIntroCs(BossGanon* this, PlayState* play);
 void BossGanon_Player_DrawIntroProps(BossGanon* this, PlayState* play);
-void BossGanon_Player_DrawMasterSword(BossGanon* this, PlayState* play);
 
 // ---- His blink ----
 // Every 2 to 7 seconds (now and then twice in a row), his eyes squeeze shut over four frames: half, shut, shut, half.
 #define GDF_EYES_MID_Y -10.0f
 static s16 sGdfBlinkWait = 60; // frames to the next blink
-static s8 sGdfBlinkFrame = -1; // where in it he is (-1: eyes open)
+static s8 sGdfBlinkFrame = -1;  // where in it he is (-1: eyes open)
 
 static void BossGanon_Player_UpdateBlink(void) {
     if (sGdfBlinkFrame >= 0) {
@@ -116,13 +240,8 @@ static f32 BossGanon_Player_EyesOpen(void) {
 
     return (sGdfBlinkFrame >= 0) ? sOpen[sGdfBlinkFrame] : 1.0f;
 }
-static void BossGanon_Player_ApplyRunArms(BossGanon* this, f32 weight);
-static void BossGanon_Player_ApplyRunLegs(BossGanon* this, f32 weight);
 static u8 sGdfPgCapture = false;
 static MtxF sGdfLimbMtx[25];
-static void BossGanon_LightBall_Update_Impl(Actor* thisx, PlayState* play);
-static void func_808E1EB4_Impl(Actor* thisx, PlayState* play);
-static void func_808E2544_Impl(Actor* thisx, PlayState* play);
 static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play);
 static void BossGanon_PlayerLightBall_Update_Impl(Actor* thisx, PlayState* play);
 static void BossGanon_FireballFlames(PlayState* play, Vec3f* pos, s16 frame);
@@ -130,46 +249,6 @@ static void BossGanon_PlayerBigMagic_Update_Impl(Actor* thisx, PlayState* play);
 static ActorFunc sPlayerCapeDraw = NULL;
 // Phantom Ganon's energy ball uses the custom lens flare too, so only clear it if Ganondorf turned it on
 static u8 sPlayerLensFlareOn = false;
-
-static ColliderCylinderInit sDorfCylinderInit = {
-    {
-        COLTYPE_HIT3,
-        AT_ON | AT_TYPE_ENEMY,
-        AC_ON | AC_TYPE_PLAYER,
-        OC1_ON | OC1_TYPE_ALL,
-        OC2_TYPE_1,
-        COLSHAPE_CYLINDER,
-    },
-    {
-        ELEMTYPE_UNK0,
-        { 0xFFCFFFFF, 0x00, 0x10 },
-        { 0xFFCFFFFE, 0x00, 0x00 },
-        TOUCH_ON | TOUCH_SFX_NORMAL,
-        BUMP_ON | BUMP_HOOKABLE,
-        OCELEM_ON,
-    },
-    { 20, 80, -50, { 0, 0, 0 } },
-};
-
-static ColliderCylinderInit sLightBallCylinderInit = {
-    {
-        COLTYPE_NONE,
-        AT_ON | AT_TYPE_ENEMY,
-        AC_ON | AC_TYPE_PLAYER,
-        OC1_ON | OC1_TYPE_ALL,
-        OC2_TYPE_1,
-        COLSHAPE_CYLINDER,
-    },
-    {
-        ELEMTYPE_UNK6,
-        { 0x00100700, 0x00, 0x08 },
-        { 0x0D900740, 0x00, 0x00 },
-        TOUCH_ON | TOUCH_SFX_NORMAL,
-        BUMP_ON,
-        OCELEM_ON,
-    },
-    { 20, 30, -15, { 0, 0, 0 } },
-};
 
 static u8 D_808E4C58[] = { 0, 12, 10, 12, 14, 16, 12, 14, 16, 12, 14, 16, 12, 14, 16, 10, 16, 14 };
 static Vec3f sZeroVec = { 0.0f, 0.0f, 0.0f };
@@ -190,7 +269,6 @@ static GanondorfEffect sEffects[200];
 static GanondorfEffect sPlayerEffects[200];
 static GanondorfEffect* sCurEffects = sEffects;
 static BossGanon* sVanillaGanondorf;
-static EnGanonMant* sVanillaCape;
 static BossGanon* sPlayerGanondorf;
 static s16 sGdfHoldUpTimer = 0; // (frames left of a hold-up that isn't one of Link's item gets)
 static EnGanonMant* sPlayerCape;
@@ -208,8 +286,8 @@ static ActorFunc sGdfCapeletDraw = NULL;
 // arms, hands and legs, made from where they're drawn, so his left arm under the cloak carries it about instead of
 // passing through it. The Hood option: a hood on his head (GanondorfHood.cpp), its brim casting a dark shadow over his
 // brow and eyes (his eyes only just glowing through it); his nose and mouth below it in the light.
-static MtxF sGdfLimbWorld[25];     // (from his last draw)
-static f32 sGdfWalkSpeed;          // (defined with UpdateWalk)
+static MtxF sGdfLimbWorld[25]; // (from his last draw)
+static f32 sGdfWalkSpeed; // (defined with UpdateWalk)
 static f32 sGdfCapeRunLift = 0.0f; // how much he's running (0 to 1, see UpdateWalk): his cape's hold rises with it
 #define GDF_CAPE_RUN_LIFT 7.0f
 #define GDF_CAPE_HEM_FLARE 1.6f // how far out his cape's hem flares (its edges, at the bottom; per step)
@@ -219,7 +297,11 @@ void BossGanon_Player_Float(BossGanon* this, PlayState* play);
 static MtxF sGdfHairTorso;
 static u8 sGdfHairTorsoValid = false;
 static void BossGanon_Player_HairOverride(BossGanon* this, Vec3s* rot);
-static void BossGanon_Player_SwdKeepBack(PlayState* play, Vec3f* target);
+static s32 BossGanon_Player_SwdKeepBack(PlayState* play, Vec3f* target);
+static Actor* sGdfSwd; // the Master Sword's pedestal (defined with the sword's kick)
+static f32 sGdfSwdWalk = -1.0f; // the pull: how far he walked this frame (-1: not then)
+static s16 sGdfSwdWalkYaw;
+static u8 sGdfSwdWalkBack = false; // stepping back from the stone (facing it, the walk backwards)
 // First person (C-Up): his body stays, seen from his eyes, with his head left out (the view is from inside it)
 static u8 sGdfFpBodyQuery = false;
 static s32 BossGanon_Player_FpBodyOn(void) {
@@ -240,9 +322,14 @@ static s32 BossGanon_Player_CloakOn(void) {
     return false;
 }
 
+// (back for the Zora Tunic's mage robe: its hood, unless tuned off)
+s32 BossGanon_Player_RobeHoodOn(void) {
+    // (the mage robe was set aside on 21 Nov for the ice knight: only if tuned back on)
+    return BossGanon_Player_ZoraLook() && (GdfTune("robe.hood", 0.0f) != 0.0f);
+}
+
 static s32 BossGanon_Player_HoodOn(void) {
-    // Play as Ganondorf (2S2H): not ported yet
-    return 0;
+    return BossGanon_Player_RobeHoodOn();
 }
 
 // For the hood (GanondorfHood.cpp): his face limb's matrix and the collar it drapes down to (only on his own cape: the
@@ -334,6 +421,7 @@ static void BossGanon_Player_SetPiece(EnGanonMant* piece, Vec3f* center, Vec3f* 
     piece->overrideBaseYaw = BossGanon_Player_OutwardYaw(&piece->overrideRoots[GANON_MANT_NUM_STRANDS / 2]);
     piece->capsules = caps;
     piece->capsuleCount = GDF_CLOAK_CAPSULES;
+    piece->capsuleFirstJoint = 0;
     if (piece != like) {
         piece->actor.world.pos = like->actor.world.pos;
         piece->backPush = like->backPush;
@@ -346,11 +434,266 @@ static void BossGanon_Player_SetPiece(EnGanonMant* piece, Vec3f* center, Vec3f* 
     piece->jointLength = jointLength;
 }
 
+// SoH: "Play as Ganondorf", the Zora Tunic's mage robe. Its skirt: the capelet's three cloth pieces (otherwise unused
+// while the Cloak option is set aside) sewn edge to edge into a ring round his waist, open at the front, falling to his
+// ankles, kept out of his hips and legs. The cloth is the cape's in dark blue (z_en_ganon_mant.c). His own clothes
+// go dark blue and his metal gold (the blended textures below).
+#define GDF_SKIRT_CAPSULES 5
+static GanonMantCapsule sGdfSkirtCaps[GDF_SKIRT_CAPSULES];
+
+static Vec3f BossGanon_Player_Ring(Vec3f* center, Vec3f* fwd, Vec3f* right, f32 rf, f32 rs, f32 alpha,
+                                   GanonMantCapsule* caps, s32 count) {
+    Vec3f p;
+    s32 i;
+
+    p.x = center->x + fwd->x * cosf(alpha) * rf + right->x * sinf(alpha) * rs;
+    p.y = center->y;
+    p.z = center->z + fwd->z * cosf(alpha) * rf + right->z * sinf(alpha) * rs;
+    for (i = 0; i < count; i++) {
+        GanonMantCapsule* c = &caps[i];
+        f32 abx = c->b.x - c->a.x;
+        f32 aby = c->b.y - c->a.y;
+        f32 abz = c->b.z - c->a.z;
+        f32 len2 = SQ(abx) + SQ(aby) + SQ(abz);
+        f32 t = (len2 > 0.0001f) ? CLAMP(((p.x - c->a.x) * abx + (p.y - c->a.y) * aby + (p.z - c->a.z) * abz) / len2,
+                                         0.0f, 1.0f)
+                                 : 0.0f;
+        Vec3f d = { p.x - (c->a.x + abx * t), p.y - (c->a.y + aby * t), p.z - (c->a.z + abz * t) };
+        f32 len = sqrtf(SQ(d.x) + SQ(d.y) + SQ(d.z));
+
+        if ((len < c->r + 0.6f) && (len > 0.001f)) {
+            p.x += d.x / len * (c->r + 0.6f - len);
+            p.y += d.y / len * (c->r + 0.6f - len);
+            p.z += d.z / len * (c->r + 0.6f - len);
+        }
+    }
+    return p;
+}
+
+static void BossGanon_Player_RobeRecolor(s32 on);
+
+static s32 BossGanon_Player_UpdateRobe(BossGanon* this, Vec3f* fwd, Vec3f* right) {
+    // limb, from and to along its bone, radius (model units)
+    static const s16 sSpec[GDF_SKIRT_CAPSULES][4] = {
+        { 18, 0, 1700, 1050 }, { 19, 0, 2452, 950 }, { 20, 0, 2680, 800 }, { 22, 0, 2452, 950 }, { 23, 0, 2680, 800 },
+    };
+    static const f32 sPieces[3][2] = { { 10.0f, 120.0f }, { 120.0f, 240.0f }, { 240.0f, 350.0f } };
+    s32 on = BossGanon_Player_ZoraLook() && (GdfTune("robe.on", 0.0f) != 0.0f);
+    Vec3f center;
+    f32 rf;
+    f32 rs;
+    s32 i;
+    s32 k;
+
+    BossGanon_Player_RobeRecolor(on);
+    EnGanonMant_CapeIcons(true); // (the tunics' icons as his capes, while he's played)
+    if (!on || (sGdfCapelet[0] == NULL) || (sGdfCapelet[1] == NULL) || (sGdfCapelet[2] == NULL)) {
+        return false;
+    }
+    for (i = 0; i < GDF_SKIRT_CAPSULES; i++) {
+        MtxF* m = &sGdfLimbWorld[sSpec[i][0]];
+        f32 scale = sqrtf(SQ(m->xx) + SQ(m->yx) + SQ(m->zx));
+
+        sGdfSkirtCaps[i].a = BossGanon_Player_LimbPoint(sSpec[i][0], sSpec[i][1]);
+        sGdfSkirtCaps[i].b = BossGanon_Player_LimbPoint(sSpec[i][0], sSpec[i][2]);
+        sGdfSkirtCaps[i].r = (sSpec[i][3] + 150.0f) * scale * GdfTune("robe.body_clearance", 1.1f);
+    }
+    // Its waistband: round his waist (his torso's root), a little above his hips
+    center = BossGanon_Player_LimbPoint(1, GdfTune("robe.waist_height", 200.0f));
+    rf = GdfTune("robe.waist_depth", 12.0f);
+    rs = GdfTune("robe.waist_width", 14.0f);
+    for (k = 0; k < 3; k++) {
+        EnGanonMant* piece = sGdfCapelet[k];
+
+        for (i = 0; i < GANON_MANT_NUM_STRANDS; i++) {
+            f32 alpha = DEG_TO_RAD(sPieces[k][0] + (sPieces[k][1] - sPieces[k][0]) * i / (GANON_MANT_NUM_STRANDS - 1.0f));
+
+            piece->overrideRoots[i] =
+                BossGanon_Player_Ring(&center, fwd, right, rf, rs, alpha, sGdfSkirtCaps, GDF_SKIRT_CAPSULES);
+        }
+        piece->rootOverride = true;
+        piece->overrideBaseYaw = BossGanon_Player_OutwardYaw(&piece->overrideRoots[GANON_MANT_NUM_STRANDS / 2]);
+        piece->capsules = sGdfSkirtCaps;
+        piece->capsuleCount = GDF_SKIRT_CAPSULES;
+        piece->capsuleFirstJoint = 0;
+        piece->actor.world.pos = sCape->actor.world.pos;
+        piece->backPush = GdfTune("robe.push", 0.0f);
+        piece->backSwayMagnitude = sCape->backSwayMagnitude * GdfTune("robe.sway", 0.5f);
+        piece->sideSwayMagnitude = sCape->sideSwayMagnitude * GdfTune("robe.sway", 0.5f);
+        piece->gravity = sCape->gravity;
+        piece->minY = sCape->minY;
+        piece->minDist = 0.0f;
+        piece->jointLength = GdfTune("robe.length_step", 4.6f); // (11 steps: from his waist to his ankles)
+        piece->hemFlare = GdfTune("robe.hem_flare", 0.5f);
+        piece->billow = 0.0f;
+        piece->widthScale = 0.0f;
+    }
+    sGdfCapelet[1]->isLinked = true;
+    sGdfCapelet[2]->isLinked = true;
+    sGdfCapelet[0]->linked[0] = sGdfCapelet[1];
+    sGdfCapelet[0]->linked[1] = sGdfCapelet[2];
+    sGdfCapelet[0]->linkedCount = GANON_MANT_MAX_LINKED;
+    sGdfCapelet[0]->actor.draw = this->playerHidden ? NULL : sGdfCapeletDraw;
+    return true;
+}
+
+// His own clothes for the robe: the fabrics and leathers dark blue, his metal (gauntlets, pauldrons, the cape's
+// fastenings) gold, each by its own light and shade; swapped in through the renderer's blended textures (a full mask:
+// the replacement everywhere) and swapped back when the robe comes off
+static void BossGanon_Player_RobeRecolor(s32 on) {
+    static const struct {
+        const char* tex;
+        u8 metal;
+    } sTex[] = {
+        { gGanondorfBodysuitTex, false },       { gGanondorfGerudoFabricTex, false },
+        { gGanondorfGerudoFabricWithSunTex, false }, { gGanondorfRedFabricTex, false },
+        { gGanondorfLeatherTex, false },        { gGanondorfBlackLeatherTex, false },
+        { gGanondorfGauntletAndPauldronTex, true }, { gGanondorfCapeFasteningTex, true },
+    };
+    static u8 sMask[32 * 16];
+    static u8 sRepl[ARRAY_COUNT(sTex)][32 * 16 * 2];
+    static u8 sOn = false;
+    static f32 sMade[6] = { -1.0f };
+    f32 cloth[3] = { GdfTuneAt("robe.cloth_color", 0, 30.0f), GdfTuneAt("robe.cloth_color", 1, 45.0f),
+                     GdfTuneAt("robe.cloth_color", 2, 110.0f) };
+    f32 gold[3] = { GdfTuneAt("robe.ornament_color", 0, 215.0f), GdfTuneAt("robe.ornament_color", 1, 170.0f),
+                    GdfTuneAt("robe.ornament_color", 2, 70.0f) };
+    s32 i;
+    s32 j;
+
+    on = on && (GdfTune("robe.recolor_clothes", 0.0f) != 0.0f);
+    if (on && ((sMade[0] != cloth[0]) || (sMade[1] != cloth[1]) || (sMade[2] != cloth[2]) || (sMade[3] != gold[0]) ||
+               (sMade[4] != gold[1]) || (sMade[5] != gold[2]))) {
+        memset(sMask, 0xFF, sizeof(sMask));
+        for (i = 0; i < ARRAY_COUNT(sTex); i++) {
+            u8* src = (u8*)ResourceGetDataByName(sTex[i].tex);
+            s32 w = ResourceGetTexWidthByName(sTex[i].tex);
+            s32 h = ResourceGetTexHeightByName(sTex[i].tex);
+            f32* c = sTex[i].metal ? gold : cloth;
+
+            if ((src == NULL) || (w * h > 32 * 16)) {
+                continue;
+            }
+            for (j = 0; j < w * h; j++) {
+                u16 px = (src[2 * j] << 8) | src[2 * j + 1];
+                f32 lum = (((px >> 11) & 0x1F) * 0.30f + ((px >> 6) & 0x1F) * 0.59f + ((px >> 1) & 0x1F) * 0.11f) / 31.0f;
+                f32 k = sTex[i].metal ? (0.35f + 0.9f * lum) : (0.4f + 1.1f * lum);
+                u16 o = (CLAMP((s32)(c[0] * k) >> 3, 0, 31) << 11) | (CLAMP((s32)(c[1] * k) >> 3, 0, 31) << 6) |
+                        (CLAMP((s32)(c[2] * k) >> 3, 0, 31) << 1) | (px & 1);
+
+                sRepl[i][2 * j] = o >> 8;
+                sRepl[i][2 * j + 1] = o & 0xFF;
+            }
+            Gfx_TextureCacheDelete(sRepl[i]);
+        }
+        sMade[0] = cloth[0];
+        sMade[1] = cloth[1];
+        sMade[2] = cloth[2];
+        sMade[3] = gold[0];
+        sMade[4] = gold[1];
+        sMade[5] = gold[2];
+        sOn = false; // (registered again below with the new colors)
+    }
+    if (on == sOn) {
+        return;
+    }
+    for (i = 0; i < ARRAY_COUNT(sTex); i++) {
+        if (on) {
+            Gfx_RegisterBlendedTexture(sTex[i].tex, sMask, sRepl[i]);
+        } else {
+            Gfx_UnregisterBlendedTexture(sTex[i].tex);
+        }
+    }
+    sOn = on;
+}
+
+// The plain cape kept out of his body: his torso, pelvis, arms, hands, legs and feet as capsules, each running from
+// its limb to the next one down (so it follows his pose exactly), thick as his mesh plus the cloth
+// (cape.body_radius scales them all; cape.body_<part> sets a part's radius in model units)
+#define GDF_CAPE_BODY 16
+static GanonMantCapsule sGdfCapeBody[GDF_CAPE_BODY];
+
+// Riding: his body's capsules and the black horse's tail (horse.cape_tail), so the cape drapes over the tail
+// instead of the tail poking out through it
+#define GDF_CAPE_TAIL 3
+static GanonMantCapsule sGdfCapeRide[GDF_CAPE_BODY + GDF_CAPE_TAIL];
+
+static s32 BossGanon_Player_CapeTail(PlayState* play, s32 withBody) {
+    Player* player = GET_PLAYER(play);
+    Vec3f tail[4];
+    Vec3f back;
+    s32 n = 0;
+    s32 i;
+
+    if ((GdfTune("horse.cape_tail", 1.0f) == 0.0f) || !(player->stateFlags1 & PLAYER_STATE1_ON_HORSE) ||
+        (player->rideActor == NULL) || !EnHorse_GetGanondorfTail(player->rideActor, tail)) {
+        return -1;
+    }
+    if (withBody) {
+        for (i = 0; i < GDF_CAPE_BODY; i++) {
+            sGdfCapeRide[n++] = sGdfCapeBody[i];
+        }
+    }
+    // (the cloth belongs behind the tail: further back than it, the way the horse faces)
+    back.x = -Math_SinS(player->rideActor->shape.rot.y);
+    back.y = 0.0f;
+    back.z = -Math_CosS(player->rideActor->shape.rot.y);
+    for (i = 0; i < GDF_CAPE_TAIL; i++) {
+        sGdfCapeRide[n].a = tail[i];
+        sGdfCapeRide[n].b = tail[i + 1];
+        sGdfCapeRide[n].r = GdfTune("horse.cape_tail_radius", 19.0f) * ((i == 0) ? 1.3f : 1.0f);
+        sGdfCapeRide[n].away = back;
+        n++;
+    }
+    return n;
+}
+
+static void BossGanon_Player_CapeBody(void) {
+    // limb, the limb it runs to (-1: along its own bone, this far), its radius's key and default (model units)
+    static const struct {
+        s8 limb;
+        s8 to;
+        s16 len;
+        const char* key;
+        s16 radius;
+    } sParts[GDF_CAPE_BODY] = {
+        { 1, -1, 3000, "cape.body_torso", 1150 },   { 18, -1, 1700, "cape.body_pelvis", 1050 },
+        { 3, 4, 0, "cape.body_upper_arm", 700 },    { 4, 5, 0, "cape.body_forearm", 650 },
+        { 5, -1, 1100, "cape.body_hand", 600 },     { 7, 8, 0, "cape.body_upper_arm", 700 },
+        { 8, 9, 0, "cape.body_forearm", 650 },      { 9, -1, 1100, "cape.body_hand", 600 },
+        { 19, 20, 0, "cape.body_thigh", 950 },      { 20, 21, 0, "cape.body_shin", 750 },
+        { 21, -1, 1100, "cape.body_foot", 550 },    { 22, 23, 0, "cape.body_thigh", 950 },
+        { 23, 24, 0, "cape.body_shin", 750 },       { 24, -1, 1100, "cape.body_foot", 550 },
+        { 2, -1, 2300, "cape.body_shoulder", 900 }, { 6, -1, 2300, "cape.body_shoulder", 900 },
+    };
+    f32 all = GdfTune("cape.body_radius", 1.0f);
+    // (his back: behind the way he faces)
+    Vec3f back = { -Math_SinS(sPlayerGanondorf->actor.shape.rot.y), 0.0f,
+                   -Math_CosS(sPlayerGanondorf->actor.shape.rot.y) };
+    s32 i;
+
+    for (i = 0; i < GDF_CAPE_BODY; i++) {
+        MtxF* m = &sGdfLimbWorld[sParts[i].limb];
+        f32 scale = sqrtf(SQ(m->xx) + SQ(m->yx) + SQ(m->zx));
+
+        sGdfCapeBody[i].a = BossGanon_Player_LimbPoint(sParts[i].limb, 0.0f);
+        sGdfCapeBody[i].b = (sParts[i].to >= 0) ? BossGanon_Player_LimbPoint(sParts[i].to, 0.0f)
+                                                : BossGanon_Player_LimbPoint(sParts[i].limb, sParts[i].len);
+        sGdfCapeBody[i].r = (GdfTune(sParts[i].key, sParts[i].radius) + 150.0f) * scale * all;
+        // His torso, pelvis and legs keep it behind him; his shoulders, arms and hands, out whichever side is nearest
+        // (it drapes over them)
+        if ((sParts[i].limb == 1) || (sParts[i].limb >= 18)) {
+            sGdfCapeBody[i].away = back;
+        } else {
+            sGdfCapeBody[i].away = sZeroVec;
+        }
+    }
+}
+
 // Each frame (from his draw): his body as capsules, and the cloak on it. The cloak is two layers of three pieces sewn
 // edge to edge round the neckline: the cloak itself (right front, back, left front: closed at his throat, falling open
 // down his front) and over it a shorter capelet on his shoulders. His cape is the cloak's first piece.
-static GanonMantCapsule
-    sGdfCapsulesOuter[GDF_CLOAK_CAPSULES]; // (the capelet's: a little larger, so it lies on the cloak)
+static GanonMantCapsule sGdfCapsulesOuter[GDF_CLOAK_CAPSULES]; // (the capelet's: a little larger, so it lies on the cloak)
 
 static void BossGanon_Player_UpdateCloak(BossGanon* this) {
     // limb, from and to along its bone, radius (model units; his mesh's, plus the cloth's thickness)
@@ -382,9 +725,46 @@ static void BossGanon_Player_UpdateCloak(BossGanon* this) {
     {
         f32 go = this->playerGrounded ? this->playerWalkWeight * CLAMP(sGdfWalkSpeed / 10.0f, 0.0f, 1.0f) : 0.0f;
 
-        sCape->hemFlare = GDF_CAPE_HEM_FLARE;
+        // (the Zora Tunic's ice cape spreads twice as broad: half again at his shoulders, the rest at the hem)
+        sCape->hemFlare =
+            GDF_CAPE_HEM_FLARE * ((!cloak && BossGanon_Player_ZoraLook())    ? GdfTune("ice.cape_hem_flare", 2.5f)
+                                  : (!cloak && BossGanon_Player_GoronLook()) ? GdfTune("fire.cape_hem_flare", 2.5f)
+                                                                             : 1.0f);
         Math_ApproachF(&sCape->billow, GDF_CAPE_BILLOW * go, 0.2f, 0.3f);
         sCape->billowPhase += 0.18f + 0.22f * go;
+
+        // The trident stance: a wind that never stops. His cape streams out behind him and flutters there, in gusts,
+        // never falling back to the ground while he holds it
+        // In his other stances the same wind rises and falls with the place's own air: barely a stir in a calm place,
+        // building slowly as the weather strengthens, swelling in a gust, the trident stance's full streaming in a
+        // sandstorm (cape_wind.weather_full: the weather's strength that gives it in full; cape_wind.weather 0: off)
+        if (!cloak && !sGdfCapeWindOn && !sGdfTridentGuard && (GdfTune("cape_wind.weather", 1.0f) != 0.0f) &&
+            (GdfTune("wind.random", 1.0f) != 0.0f)) {
+            f32 full = MAX(GdfTune("cape_wind.weather_full", 1.5f), 0.01f);
+
+            Math_ApproachF(&sGdfTridentWind,
+                           CLAMP(sGdfWeatherStr / full, 0.0f, 1.0f) * GdfTune("cape_wind.weather", 1.0f), 1.0f,
+                           GdfTune("cape_wind.weather_rate", 0.012f));
+        } else {
+            Math_ApproachF(&sGdfTridentWind, (sGdfCapeWindOn && !cloak) ? 1.0f : 0.0f, 1.0f,
+                           sGdfTridentGuard ? 0.3f : 0.05f);
+        }
+        // The Royal Cape's hem spread wider, everywhere (the Fire and Ice Mantles flare wide enough already)
+        if (!cloak && !BossGanon_Player_ZoraLook() && !BossGanon_Player_GoronLook()) {
+            sCape->hemFlare *= 1.0f + GdfTune("cape.hem_extra", 1.0f);
+        }
+        BossGanon_Player_UpdateWeather(sCape);
+        sCape->wind = sGdfTridentWind;
+        if (sGdfTridentWind > 0.0f) {
+            f32 t = (f32)this->unk_1A2; // (his frame count)
+            f32 gust = 1.0f + 0.35f * sinf(t * 0.071f) + 0.2f * sinf(t * 0.23f + 1.3f) + 0.1f * sinf(t * 0.61f);
+
+            sCape->billow = MAX(sCape->billow, GdfTune("trident.cape_billow", 2.5f) * gust * sGdfTridentWind);
+            sCape->billowPhase += GdfTune("trident.cape_flutter", 0.25f) * sGdfTridentWind;
+            sCape->windGravity = GdfTune("trident.cape_gravity", -0.4f);
+            sCape->windSide = GdfTune("trident.cape_side", 1.5f) * sinf(t * 0.17f) * gust;
+            sCape->windWave = GdfTune("trident.cape_wave", 3.0f) * gust;
+        }
         if (sCape->billowPhase > 2.0f * M_PI * 100.0f) {
             sCape->billowPhase -= 2.0f * M_PI * 100.0f;
         }
@@ -416,15 +796,42 @@ static void BossGanon_Player_UpdateCloak(BossGanon* this) {
     }
     sGdfCollarValid = true;
 
+    if (!cloak && BossGanon_Player_UpdateRobe(this, &fwd, &right)) {
+        cloak = false; // (the robe's skirt took the capelet's pieces; the cape itself hangs as always, below)
+    } else if (!cloak && (sGdfCapelet[0] != NULL)) {
+        sGdfCapelet[0]->actor.draw = NULL;
+    }
     if (!cloak) {
-        // The plain cape, as it always hung
+        // The plain cape, as it always hung (the Zora Tunic's ice cape twice as long, and broader)
         sCape->rootOverride = false;
-        sCape->capsules = NULL;
-        sCape->linkedCount = 0;
-        sCape->jointLength = 0.0f;
-        if (sGdfCapelet[0] != NULL) {
-            sGdfCapelet[0]->actor.draw = NULL;
+        // ...kept out of his body: a wind from ahead can't blow it through him (BossGanon_Player_CapeBody)
+        if (GdfTune("cape.body", 1.0f) != 0.0f) {
+            BossGanon_Player_CapeBody();
+            sCape->capsules = sGdfCapeBody;
+            sCape->capsuleCount = GDF_CAPE_BODY;
+            sCape->capsuleFirstJoint = (s16)GdfTune("cape.body_from_joint", 1.0f);
+        } else {
+            sCape->capsules = NULL;
         }
+        {
+            // On the black horse: its tail too
+            s32 n = BossGanon_Player_CapeTail(gPlayState, sCape->capsules != NULL);
+            if (n > 0) {
+                if (sCape->capsules == NULL) {
+                    sCape->capsuleFirstJoint = (s16)GdfTune("cape.body_from_joint", 1.0f);
+                }
+                sCape->capsules = sGdfCapeRide;
+                sCape->capsuleCount = n;
+            }
+        }
+        sCape->linkedCount = 0;
+        // (the flame cape as long and broad as the ice cape too: 21 Nov)
+        sCape->jointLength = BossGanon_Player_ZoraLook()    ? GdfTune("ice.cape_length", 19.0f)
+                             : BossGanon_Player_GoronLook() ? GdfTune("fire.cape_length", 19.0f)
+                                                            : 0.0f;
+        sCape->widthScale = BossGanon_Player_ZoraLook()    ? GdfTune("ice.cape_width", 1.5f)
+                            : BossGanon_Player_GoronLook() ? GdfTune("fire.cape_width", 1.5f)
+                                                           : 0.0f;
         return;
     }
 
@@ -460,14 +867,76 @@ static void BossGanon_Player_UpdateCloak(BossGanon* this) {
 // The shadow under his hood: a soft dark veil over his brow and eyes, feathered at every edge and gone by his nose (in
 // his face's limb: x forward, y down, z across; it curves back round his face as his face does)
 static void BossGanon_Player_DrawHoodShadow(PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    enum { COLS = 9, ROWS = 7 };
+    static const f32 sTop = -820.0f;
+    static const f32 sBottom = 150.0f;
+    static const f32 sHalfWidth = 640.0f;
+    Vtx* v = (Vtx*)Graph_Alloc(play->state.gfxCtx, sizeof(Vtx) * COLS * ROWS);
+    s32 r;
+    s32 c;
+
+    OPEN_DISPS(play->state.gfxCtx);
+    for (r = 0; r < ROWS; r++) {
+        f32 t = r / (ROWS - 1.0f);
+        f32 y = sTop + (sBottom - sTop) * t;
+        // in from nothing under the brim, darkest over his eyes, out to nothing above his nose
+        f32 vert = (t < 0.25f) ? (t / 0.25f) : ((t < 0.55f) ? 1.0f : (1.0f - (t - 0.55f) / 0.45f));
+
+        for (c = 0; c < COLS; c++) {
+            f32 u = c / (COLS - 1.0f) * 2.0f - 1.0f;
+            f32 z = u * sHalfWidth;
+            f32 x = 1380.0f - SQ(z) * 0.0012f;
+            f32 side = 1.0f - SQ(u) * SQ(u); // feathered to nothing at his temples
+            Vtx* p = &v[r * COLS + c];
+
+            p->v.ob[0] = (s16)x;
+            p->v.ob[1] = (s16)y;
+            p->v.ob[2] = (s16)z;
+            p->v.flag = 0;
+            p->v.tc[0] = p->v.tc[1] = 0;
+            p->v.cn[0] = 8;
+            p->v.cn[1] = 4;
+            p->v.cn[2] = 14;
+            p->v.cn[3] = (u8)(175.0f * vert * vert * (3.0f - 2.0f * vert) * side);
+        }
+    }
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gDPPipeSync(POLY_XLU_DISP++);
+    gDPSetCombineLERP(POLY_XLU_DISP++, 0, 0, 0, SHADE, 0, 0, 0, SHADE, 0, 0, 0, SHADE, 0, 0, 0, SHADE);
+    gSPClearGeometryMode(POLY_XLU_DISP++, G_LIGHTING | G_CULL_BOTH | G_TEXTURE_GEN);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPVertex(POLY_XLU_DISP++, (uintptr_t)v, COLS * ROWS, 0);
+    for (r = 0; r < ROWS - 1; r++) {
+        for (c = 0; c < COLS - 1; c++) {
+            s32 i = r * COLS + c;
+            gSP2Triangles(POLY_XLU_DISP++, i, i + 1, i + COLS, 0, i + 1, i + COLS + 1, i + COLS, 0);
+        }
+    }
+    CLOSE_DISPS(play->state.gfxCtx);
 }
+
 
 typedef struct {
     BossGanon* dorf;
     EnGanonMant* cape;
     GanondorfEffect* effects;
 } BossGanonContext;
+
+#define BOSS_GANON_SHIP_SAVESTATE_FIELDS(F) \
+    F(sSeed1)                               \
+    F(sSeed2)                               \
+    F(sSeed3)                               \
+    F(sGanondorf)                           \
+    F(sZelda)                               \
+    F(sCape)                                \
+    F(sEffects)                             \
+    F(sPlayerEffects)                       \
+    F(sCurEffects)                          \
+    F(sVanillaGanondorf)                    \
+    F(sVanillaCape)                         \
+    F(sPlayerGanondorf)                     \
+    F(sPlayerCape)
+
 
 static u8 sWindowShatterTex[2048] = { { 0 } };
 
@@ -510,6 +979,26 @@ void BossGanonEff_SpawnLightRay(PlayState* play, Vec3f* pos, Vec3f* velocity, Ve
             eff->timer = (s16)Rand_ZeroFloat(10.0f);
             eff->unk_48 = Math_Atan2F(eff->velocity.z, eff->velocity.x);
             eff->unk_44 = -Math_Atan2F(sqrtf(SQXZ(eff->velocity)), eff->velocity.y);
+            eff->epoch++;
+            break;
+        }
+    }
+}
+
+void BossGanonEff_SpawnShock(PlayState* play, f32 scale, s16 shockType) {
+    s16 i;
+    GanondorfEffect* eff = sCurEffects;
+
+    for (i = 0; i < 75; i++, eff++) {
+        if (eff->type == GDF_EFF_NONE) {
+            eff->type = GDF_EFF_SHOCK;
+            eff->pos = sZeroVec;
+            eff->pos.y = -2000.0f;
+            eff->velocity = sZeroVec;
+            eff->accel = sZeroVec;
+            eff->scale = scale / 1000.0f;
+            eff->unk_2E = shockType;
+            eff->timer = 0;
             eff->epoch++;
             break;
         }
@@ -625,22 +1114,6 @@ typedef struct {
     /* 0x06 */ Vec3s at;
 } CutsceneCameraPosition; // size = 0x12
 
-static CutsceneCameraPosition sIntroCsCameraPositions[] = {
-    { { 0, 40, 0 }, { 0, 50, 430 } },
-    { { -20, 30, 400 }, { 10, 55, 440 } },
-    { { 0, 60, 300 }, { 0, 273, -150 } },
-    { { 0, 180, -260 }, { 0, 155, -300 } },
-    { { -30, 60, 440 }, { 20, 25, 390 } },
-    { { -50, 140, -360 }, { 50, 92, -390 } },
-    { { -10, 264, -121 }, { 5, 266, -160 } },
-    { { -13, 200, -310 }, { 0, 125, -410 } },
-    { { 0, 40, -50 }, { 0, 35, 230 } },
-    { { 0, 140, -250 }, { 0, 115, -570 } },
-    { { -410, 150, -130 }, { 50, 155, -170 } },
-    { { 0, 130, -230 }, { 0, 125, -2000 } },
-    { { -2, 147, -293 }, { -200, 345, -2000 } },
-};
-
 // SoH: "Play as Ganondorf" title screen. Instead of the Hyrule Field title cutscene, the game opens in his
 // chamber at the top of the tower: he plays Ganondorf's Theme on the organ forever, seen from behind, with the
 // logo and "Press Start" on top. Link is there too, hidden and frozen at the door.
@@ -660,6 +1133,39 @@ s32 BossGanon_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3
     // SoH: "Play as Ganondorf", first person: no head (limbs 10-17: head, face, jaw and hair)
     if ((limbIndex >= 11) && (limbIndex <= 18) && BossGanon_Player_HeadHidden(this, play)) {
         *dList = NULL;
+    }
+
+    // SoH: "Play as Ganondorf", in the Iron Knuckle's armour his own shoulders aren't drawn (as on the Iron Knuckle,
+    // nothing under the pauldrons: its arm guards, sewn to the breastplate, cover them), so they don't clip through
+    if (((limbIndex == 3) || (limbIndex == 7)) && (this == sPlayerGanondorf) && !sGdfPgCapture &&
+        BossGanon_Player_KnightLook()) {
+        *dList = NULL;
+    }
+    // (and his hair, under the mage robe's hood)
+    if (((limbIndex == 15) || (limbIndex == 16)) && (this == sPlayerGanondorf) && !sGdfPgCapture &&
+        BossGanon_Player_RobeHoodOn()) {
+        *dList = NULL;
+    }
+    // (and, under the armour's arm guards, gauntlets and sabatons, his own arms and feet, which poked through them)
+    if ((this == sPlayerGanondorf) && !sGdfPgCapture && BossGanon_Player_KnightLook() &&
+        BossGanon_Player_UnderArmor(limbIndex)) {
+        *dList = NULL;
+    }
+    // (and his whole head, face, hair and all, under the knight's helmet)
+    if ((limbIndex >= 11) && (limbIndex <= 18) && (this == sPlayerGanondorf) && !sGdfPgCapture &&
+        BossGanon_Player_HelmetOn() && (GdfTune("helmet.hide_head", 1.0f) != 0.0f)) {
+        *dList = NULL;
+    }
+
+    // SoH: "Play as Ganondorf", the trident stance: his right hand turned so his fist closes round the shaft as the
+    // stance holds it (the trident is then drawn from his hand, so the two always agree)
+    if ((limbIndex == 10) && (this == sPlayerGanondorf) && !sGdfPgCapture && BossGanon_Player_TridentHeld(this) &&
+        (GdfTune("trident.hand_solve", 0.0f) != 0.0f)) {
+        BossGanon_Player_TridentHand(this, rot);
+    }
+    // SoH: "Play as Ganondorf", his whole body tunable limb by limb (pose.* always, trident.pose.* in the trident stance)
+    if ((this == sPlayerGanondorf) && !sGdfPgCapture) {
+        BossGanon_Player_PoseKeys(this, limbIndex, rot);
     }
 
     // SoH: "Play as Ganondorf", the upper half of his hair (limb 14) hangs from his torso's way, not his head's
@@ -723,61 +1229,25 @@ s32 BossGanon_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3
 // ground offset keeps that point on the floor, so no animation (kneeling, the heavy landing, getting up) sinks him in.
 static const Vec3f sGdfContactPoints[6][8] = {
     // left hand (limb 6)
-    { { 584, -529, 345 },
-      { 159, 303, -299 },
-      { 1174, 315, 207 },
-      { 977, -387, -322 },
-      { 410, 166, 563 },
-      { 162, -349, -243 },
-      { 1142, -262, 373 },
-      { 958, 124, -426 } },
+    { { 584, -529, 345 }, { 159, 303, -299 }, { 1174, 315, 207 }, { 977, -387, -322 }, { 410, 166, 563 },
+      { 162, -349, -243 }, { 1142, -262, 373 }, { 958, 124, -426 } },
     // right hand (limb 10)
-    { { 584, -529, -345 },
-      { 159, 303, 299 },
-      { 1174, 315, -207 },
-      { 977, -387, 322 },
-      { 410, 166, -563 },
-      { 162, -349, 243 },
-      { 1142, -262, -373 },
-      { 958, 124, 426 } },
+    { { 584, -529, -345 }, { 159, 303, 299 }, { 1174, 315, -207 }, { 977, -387, 322 }, { 410, 166, -563 },
+      { 162, -349, 243 }, { 1142, -262, -373 }, { 958, 124, 426 } },
     // left shin (limb 21): the knee end
-    { { 1800, -737, 17 },
-      { 575, 971, -45 },
-      { 71, -645, -34 },
-      { 2170, 968, -20 },
-      { 2224, 123, 737 },
-      { 2224, 123, -711 },
-      { 392, 27, 671 },
-      { 392, 27, -595 } },
+    { { 1800, -737, 17 }, { 575, 971, -45 }, { 71, -645, -34 }, { 2170, 968, -20 }, { 2224, 123, 737 },
+      { 2224, 123, -711 }, { 392, 27, 671 }, { 392, 27, -595 } },
     // left foot (limb 22): heel, sole and toes
-    { { -391, -592, -565 },
-      { 208, -592, 1277 },
-      { 2324, -351, -313 },
-      { -539, -586, 773 },
-      { 373, -592, -565 },
-      { 596, -586, 773 },
-      { 2324, -351, 311 },
-      { -324, -156, 1160 } },
+    { { -391, -592, -565 }, { 208, -592, 1277 }, { 2324, -351, -313 }, { -539, -586, 773 }, { 373, -592, -565 },
+      { 596, -586, 773 }, { 2324, -351, 311 }, { -324, -156, 1160 } },
     // right shin (limb 24)
-    { { 1800, -737, -18 },
-      { 575, 971, 44 },
-      { 71, -645, 34 },
-      { 2170, 968, 19 },
-      { 2224, 123, -737 },
-      { 2224, 123, 710 },
-      { 392, 27, -671 },
-      { 392, 27, 594 } },
+    { { 1800, -737, -18 }, { 575, 971, 44 }, { 71, -645, 34 }, { 2170, 968, 19 }, { 2224, 123, -737 },
+      { 2224, 123, 710 }, { 392, 27, -671 }, { 392, 27, 594 } },
     // right foot (limb 25)
-    { { -372, -592, -565 },
-      { 237, -592, 1277 },
-      { 2324, -351, -312 },
-      { -596, -586, 772 },
-      { 391, -592, -565 },
-      { -273, -156, 1161 },
-      { 2324, -351, 312 },
-      { 538, -586, 773 } },
+    { { -372, -592, -565 }, { 237, -592, 1277 }, { 2324, -351, -312 }, { -596, -586, 772 }, { 391, -592, -565 },
+      { -273, -156, 1161 }, { 2324, -351, 312 }, { 538, -586, 773 } },
 };
-static f32 sGdfStandOffset = 0.0f; // his ground offset standing still on his feet
+static f32 sGdfStandOffset = 0.0f;   // his ground offset standing still on his feet
 static s32 sGdfStandOffsetValid = false;
 static s16 sGdfFastGroundTimer = 0;   // frames left where the ground offset follows his pose at once
 static f32 sGdfMeshLowY = 0.0f;       // world height of his lowest point, last draw
@@ -935,7 +1405,8 @@ void BossGanon_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* 
                 Matrix_Pop();
             }
             // SoH: "Play as Ganondorf", under his hood the shadow over his brow and eyes
-            if ((this == sPlayerGanondorf) && BossGanon_Player_HoodOn()) {
+            if ((this == sPlayerGanondorf) && BossGanon_Player_HoodOn() &&
+                (GdfTune("robe.hood_shadow", 0.0f) != 0.0f)) { // (off: it drew as a black box, 21 Nov)
                 BossGanon_Player_DrawHoodShadow(play);
             }
         }
@@ -1448,6 +1919,961 @@ void BossGanon_DrawShadowTexture(void* tex, BossGanon* this, PlayState* play) {
     CLOSE_DISPS(gfxCtx);
 }
 
+// SoH: "Play as Ganondorf", the Goron Tunic: a heavy knight, in an Iron Knuckle's armour (everything but the
+// helmet), and a burning cape (z_en_ganon_mant.c). Only a look.
+s32 BossGanon_Player_GoronLook(void) {
+    return (sPlayerGanondorf != NULL) && CVarGetInteger(CVAR_ENHANCEMENT("PlayAsGanondorf.GoronTunicLook"), 1) &&
+           (CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC) == EQUIP_VALUE_TUNIC_GORON) && !BossGanon_Player_IsPhantom();
+}
+
+// SoH: "Play as Ganondorf", the front of his throat (just above his collarbones, a little out from his neck), for the
+// chain that fastens his cape round his neck (z_en_ganon_mant.c)
+// Every piece added to his armour has its own fine adjustment, in the space it's drawn in (his torso's: x up, y
+// forward, z across; the helmet's, his head's: x forward, y down, z across): "<piece>.rot", a turn in degrees about
+// x, y and z, and "<piece>.scale_xyz", a stretch along each. On the current matrix (after the piece is moved to its
+// place, before its own size).
+// (each piece's own defaults, settled in the user's tuning: the chain's stretch and shift)
+static f32 BossGanon_Player_PieceDefault(const char* piece, const char* kind, s32 i) {
+    if (strcmp(piece, "clasp") == 0) {
+        static const f32 sScale[3] = { 1.7f, 1.0f, 1.02f };
+        static const f32 sOffset[3] = { -110.0f, 130.0f, 0.0f };
+
+        if (strcmp(kind, "scale_xyz") == 0) {
+            return sScale[i];
+        }
+        if (strcmp(kind, "offset") == 0) {
+            return sOffset[i];
+        }
+    }
+    return (strcmp(kind, "scale_xyz") == 0) ? 1.0f : 0.0f;
+}
+
+static void BossGanon_Player_PieceAdjust(const char* piece) {
+    char key[48];
+
+    snprintf(key, sizeof(key), "%s.rot", piece);
+    Matrix_RotateZYX(DEGF_TO_BINANG(GdfTuneAt(key, 0, BossGanon_Player_PieceDefault(piece, "rot", 0))),
+                     DEGF_TO_BINANG(GdfTuneAt(key, 1, BossGanon_Player_PieceDefault(piece, "rot", 1))),
+                     DEGF_TO_BINANG(GdfTuneAt(key, 2, BossGanon_Player_PieceDefault(piece, "rot", 2))),
+                     MTXMODE_APPLY);
+    snprintf(key, sizeof(key), "%s.scale_xyz", piece);
+    Matrix_Scale(GdfTuneAt(key, 0, BossGanon_Player_PieceDefault(piece, "scale_xyz", 0)),
+                 GdfTuneAt(key, 1, BossGanon_Player_PieceDefault(piece, "scale_xyz", 1)),
+                 GdfTuneAt(key, 2, BossGanon_Player_PieceDefault(piece, "scale_xyz", 2)), MTXMODE_APPLY);
+}
+
+// The same for a piece built point by point in the world (the cape's mount, z_en_ganon_mant.c): each point turned and
+// stretched about the piece's middle along his torso's axes, then moved by "<piece>.offset" (torso units)
+s32 BossGanon_Player_PieceAdjustPoints(const char* piece, Vec3f* points, s32 count) {
+    MtxF inv;
+    MtxF adj;
+    Vec3f mid = { 0.0f, 0.0f, 0.0f };
+    char key[48];
+    Vec3f off;
+    s32 i;
+
+    if ((sPlayerGanondorf == NULL) || !sGdfLimbWorldValid || (count <= 0) ||
+        (SkinMatrix_Invert(&sGdfLimbWorld[1], &inv) != 0)) {
+        return false;
+    }
+    snprintf(key, sizeof(key), "%s.offset", piece);
+    off.x = GdfTuneAt(key, 0, BossGanon_Player_PieceDefault(piece, "offset", 0));
+    off.y = GdfTuneAt(key, 1, BossGanon_Player_PieceDefault(piece, "offset", 1));
+    off.z = GdfTuneAt(key, 2, BossGanon_Player_PieceDefault(piece, "offset", 2));
+    Matrix_Push();
+    Matrix_Translate(0.0f, 0.0f, 0.0f, MTXMODE_NEW);
+    BossGanon_Player_PieceAdjust(piece);
+    Matrix_Get(&adj);
+    Matrix_Pop();
+    for (i = 0; i < count; i++) {
+        Vec3f l;
+
+        SkinMatrix_Vec3fMtxFMultXYZ(&inv, &points[i], &l);
+        points[i] = l;
+        mid.x += l.x / count;
+        mid.y += l.y / count;
+        mid.z += l.z / count;
+    }
+    for (i = 0; i < count; i++) {
+        Vec3f d = { points[i].x - mid.x, points[i].y - mid.y, points[i].z - mid.z };
+        Vec3f r;
+        Vec3f l;
+
+        SkinMatrix_Vec3fMtxFMultXYZ(&adj, &d, &r);
+        l.x = mid.x + r.x + off.x;
+        l.y = mid.y + r.y + off.y;
+        l.z = mid.z + r.z + off.z;
+        SkinMatrix_Vec3fMtxFMultXYZ(&sGdfLimbWorld[1], &l, &points[i]);
+    }
+    return true;
+}
+
+// The cape's armour mount (z_en_ganon_mant.c): where a point out behind him, along the cape's top, meets the back of
+// his armour: the point brought in toward his torso's middle onto an ellipse round it (in his torso's space: x up, y
+// forward, z across; keys "plate.back_depth", "plate.back_width"), at the same height
+s32 BossGanon_Player_ArmorBackPoint(Vec3f* world, Vec3f* out) {
+    MtxF inv;
+    Vec3f local;
+    f32 depth = GdfTune("plate.back_depth", 1300.0f);
+    f32 width = GdfTune("plate.back_width", 2000.0f);
+    f32 ny;
+    f32 nz;
+    f32 l;
+
+    if ((sPlayerGanondorf == NULL) || !sGdfLimbWorldValid || sPlayerGanondorf->playerHidden ||
+        (SkinMatrix_Invert(&sGdfLimbWorld[1], &inv) != 0)) {
+        return false;
+    }
+    SkinMatrix_Vec3fMtxFMultXYZ(&inv, world, &local);
+    ny = local.y / depth;
+    nz = local.z / width;
+    l = sqrtf(SQ(ny) + SQ(nz));
+    if (l < 0.001f) {
+        return false;
+    }
+    local.y = ny / l * depth;
+    local.z = nz / l * width;
+    SkinMatrix_Vec3fMtxFMultXYZ(&sGdfLimbWorld[1], &local, out);
+    out->y = world->y; // (at the cape's own height)
+    return true;
+}
+
+s32 BossGanon_Player_GetNeckFront(Vec3f* out) {
+    MtxF* m;
+    Vec3f local;
+
+    if ((sPlayerGanondorf == NULL) || !sGdfLimbWorldValid || sPlayerGanondorf->playerHidden) {
+        return false;
+    }
+    m = &sGdfLimbWorld[1];
+    // (his torso's space: x up, y forward, z across; by default the Iron Knuckle breastplate's emblem, where the V of
+    // the chain is clasped)
+    local.x = GdfTuneAt("clasp.neck_point", 0, 1700.0f);
+    local.y = GdfTuneAt("clasp.neck_point", 1, 1500.0f);
+    local.z = GdfTuneAt("clasp.neck_point", 2, 0.0f);
+    SkinMatrix_Vec3fMtxFMultXYZ(m, &local, out);
+    return true;
+}
+
+// SoH: "Play as Ganondorf", either tunic's knight: the Iron Knuckle's armour, his shoulders under it, its footsteps
+// (Goron: black and gold under the flame cape; Zora: frost silver and ice blue under the ice cape)
+s32 BossGanon_Player_KnightLook(void) {
+    return BossGanon_Player_GoronLook() || BossGanon_Player_ZoraLook();
+}
+
+// His limbs hidden under the knight's armour (as the draw callbacks count them): upper arms 4/8 and forearms 5/9, his
+// hands 6/10 (kept unless tuned: the gauntlets cover them), his thighs 20/23, his shins 21/24 and
+// his feet 22/25
+static s32 BossGanon_Player_UnderArmor(s32 limbIndex) {
+    switch (limbIndex) {
+        case 4:
+        case 8:
+        case 5:
+        case 9:
+            return GdfTune("armor.hide_arms", 1.0f) != 0.0f;
+        case 6:
+        case 10:
+            return GdfTune("armor.hide_hands", 0.0f) != 0.0f;
+        case 20:
+        case 23:
+            return GdfTune("armor.hide_thighs", 1.0f) != 0.0f; // (from the knee up)
+        case 21:
+        case 24:
+            return GdfTune("armor.hide_shins", 1.0f) != 0.0f;
+        case 22:
+        case 25:
+            return GdfTune("armor.hide_feet", 1.0f) != 0.0f;
+    }
+    return false;
+}
+
+// SoH: "Play as Ganondorf", the Zora Tunic: a mage, his cape a great sheet of ice, twice as long and twice as broad
+// (z_en_ganon_mant.c). Only a look.
+s32 BossGanon_Player_ZoraLook(void) {
+    return (sPlayerGanondorf != NULL) && CVarGetInteger(CVAR_ENHANCEMENT("PlayAsGanondorf.ZoraTunicLook"), 1) &&
+           (CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC) == EQUIP_VALUE_TUNIC_ZORA) && !BossGanon_Player_IsPhantom();
+}
+
+#define GDF_ARMOR_SLOTS 24
+// Iron Knuckle limbs (those with a display list, in the order its skeleton's matrices go), each placed on one of
+// his limbs: his limb (its index in sGdfLimbWorld), then the piece's matrix in that limb's space (column by column)
+static const s8 sGdfArmorLimb[GDF_ARMOR_SLOTS] = { 18, 22, 23, 24, 19, 20, 21, 1, 1, 7, 8, 1, 9, 3, 4, 5, 1, 1, 1, 1, 1, 1, 1, 1 };
+static const f32 sGdfArmorMtx[GDF_ARMOR_SLOTS][16] = {
+    { 1.0500f, 0.0000f, -0.0000f, 0.0000f, -0.0476f, 1.2883f, -0.0101f, 0.0000f, 0.0129f, -0.0663f, 1.0854f, 0.0000f, -0.0000f, 0.0000f, -0.0000f, 1.0000f }, // limb 2
+    { 1.2900f, 0.0000f, -0.0000f, 0.0000f, 0.0425f, 1.6176f, -0.2206f, 0.0000f, -0.0116f, 0.1054f, 1.4289f, 0.0000f, -0.0000f, 0.0000f, 0.0000f, 1.0000f }, // limb 3
+    { 2.0884f, -0.0000f, 0.0000f, 0.0000f, 0.2032f, 2.6097f, -0.8630f, 0.0000f, -0.0579f, 0.5694f, 2.6397f, 0.0000f, 247.6f, -2.9745f, -1.4716f, 1.0000f }, // limb 4
+    { 0.0000f, -0.0000f, 1.4315f, 0.0000f, 0.2472f, -0.8139f, -0.0072f, 0.0000f, 1.8310f, 0.1094f, 0.1038f, 0.0000f, -86.0f, -320.2f, -239.3f, 1.0000f }, // limb 5
+    { 1.2900f, 0.0000f, 0.0000f, 0.0000f, -0.1229f, 1.5360f, 0.3719f, 0.0000f, 0.0414f, -0.4309f, 1.3509f, 0.0000f, -0.0000f, 0.0000f, 0.0000f, 1.0000f }, // limb 6
+    { 2.1592f, 0.0000f, 0.0000f, 0.0000f, 0.0469f, 2.6097f, 1.0582f, 0.0000f, -0.0165f, -0.9963f, 2.5461f, 0.0000f, 203.8f, 0.0136f, 26.9f, 1.0000f }, // limb 7
+    { -0.0000f, -0.0000f, 1.4326f, 0.0000f, -0.0541f, -0.8582f, -0.0035f, 0.0000f, 1.9340f, -0.0222f, 0.1066f, 0.0000f, 46.3f, -333.3f, -238.0f, 1.0000f }, // limb 8
+    { 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f }, // limb 12
+    { 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f }, // limb 13
+    { 3.0195f, -0.0000f, 0.0000f, 0.0000f, 0.0583f, 2.8347f, -1.4880f, 0.0000f, -0.1214f, 2.0310f, 1.9743f, 0.0000f, -216.5f, 69.9f, 174.0f, 1.0000f }, // limb 14
+    { 1.7228f, 0.0000f, 0.0000f, 0.0000f, 0.1917f, 0.1651f, -2.1681f, 0.0000f, -0.0846f, 1.8587f, 0.2998f, 0.0000f, 337.7f, -350.7f, -87.3f, 1.0000f }, // limb 15
+    { 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.0000f }, // limb 17
+    { 1.6949f, -0.0000f, -0.0000f, 0.0000f, 0.0764f, -0.7626f, -1.9090f, 0.0000f, -0.0098f, 1.4576f, -0.6920f, 0.0000f, -163.3f, -30.9f, -198.3f, 1.0000f }, // limb 18
+    { 3.0461f, -0.0000f, -0.0000f, 0.0000f, 0.1150f, 2.8373f, 1.7070f, 0.0000f, 0.1553f, -2.3291f, 1.9496f, 0.0000f, -236.0f, 75.4f, -178.6f, 1.0000f }, // limb 19
+    { 1.7295f, 0.0000f, 0.0000f, 0.0000f, 0.2064f, -0.0321f, 2.1681f, 0.0000f, 0.0469f, -1.8585f, 0.0548f, 0.0000f, 338.1f, -357.1f, 85.4f, 1.0000f }, // limb 20
+    { 1.6096f, -0.0000f, -0.0000f, 0.0000f, -0.0801f, 1.7236f, -0.7009f, 0.0000f, 0.1345f, 0.7122f, 1.5794f, 0.0000f, -167.2f, 21.3f, 43.9f, 1.0000f }, // limb 21
+    { -0.1991f, -0.1400f, 1.2754f, 0.0000f, 1.2942f, -0.2120f, 0.1774f, 0.0000f, 0.1667f, 1.4783f, 0.1462f, 0.0000f, 2028.5f, -0.0000f, 1179.1f, 1.0000f }, // limb 22
+    { -0.5614f, 0.1945f, 1.1608f, 0.0000f, 1.1924f, 0.0000f, 0.5559f, 0.0000f, 0.0734f, 1.4873f, -0.1518f, 0.0000f, 1880.0f, -0.0000f, 1538.7f, 1.0000f }, // limb 23
+    { -0.2339f, 0.0605f, -1.2744f, 0.0000f, 1.2988f, 0.0445f, -0.2282f, 0.0000f, 0.0291f, -1.4981f, -0.0582f, 0.0000f, 2028.5f, -0.0000f, -1179.1f, 1.0000f }, // limb 24
+    { -0.6103f, 0.1176f, -1.1447f, 0.0000f, 1.1704f, 0.0803f, -0.5953f, 0.0000f, 0.0149f, -1.4932f, -0.1222f, 0.0000f, 1880.0f, -0.0000f, -1538.7f, 1.0000f }, // limb 25
+    { 1.1000f, -0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.2500f, -0.0000f, 0.0000f, -0.0000f, 0.0000f, 1.0800f, 0.0000f, -60.0f, -0.0000f, -0.0000f, 1.0000f }, // limb 26
+    { 1.1000f, -0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.2500f, -0.0000f, 0.0000f, -0.0000f, 0.0000f, 1.0800f, 0.0000f, -60.0f, -0.0000f, -0.0000f, 1.0000f }, // limb 27
+    { 1.1000f, -0.0000f, 0.0000f, 0.0000f, 0.0000f, 1.2500f, -0.0000f, 0.0000f, -0.0000f, 0.0000f, 1.0800f, 0.0000f, -60.0f, -0.0000f, -0.0000f, 1.0000f }, // limb 28
+    { 0.0141f, -1.2116f, 0.2654f, 0.0000f, 1.0999f, 0.0133f, -0.0111f, 0.0000f, 0.0081f, 0.3073f, 1.0468f, 0.0000f, -60.0f, -0.0000f, -0.0000f, 1.0000f }, // limb 29
+};
+
+// Which of those slots get drawn (the helmet, the head under it and the axe don't), and their see-through markings
+static const s8 sGdfArmorDrawn[] = { 0, 1, 2, 3, 4, 5, 6, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23 };
+
+static Gfx* BossGanon_Player_ArmorColor(GraphicsContext* gfxCtx, u8 pr, u8 pg, u8 pb, u8 er, u8 eg, u8 eb) {
+    Gfx* dl = Graph_Alloc(gfxCtx, 4 * sizeof(Gfx));
+    Gfx* g = dl;
+
+    gDPPipeSync(g++);
+    gDPSetPrimColor(g++, 0, 0, pr, pg, pb, 255);
+    gDPSetEnvColor(g++, er, eg, eb, 255);
+    gSPEndDisplayList(g++);
+    return dl;
+}
+
+// SoH: "Play as Ganondorf", the mage robe's hood: the Poe Collector's own hood (object_ps), cut neatly from his model
+// (only the triangles in the hood's cloth; his face and everything else left out), in the robe's dark blue cloth. It
+// is welded across two of his limbs (his head and his body, for the drape over his shoulders); here those two sit on
+// Ganondorf's head and torso, fitted offline (scale 1.2, its face opening on his face). His hair goes under it.
+#define GDF_POE_HOOD_TEX_HASH 0xCD3E5AA192FB60F2ULL // ("objects/object_ps/object_psTex_007600": the hood's cloth)
+static const f32 sGdfPoeHoodC5[16] = { 0.13153f, -1.19275f, -0.00652f, 0.00000f, 1.19129f, 0.13169f, -0.05901f, 0.00000f, 0.05937f, 0.00000f, 1.19853f, 0.00000f, -1111.9f, 852.7f, 104.6f, 1.00000f };
+static const f32 sGdfPoeHoodC9[16] = { 0.08601f, -1.13555f, -0.37832f, 0.00000f, 1.19063f, 0.11998f, -0.08947f, 0.00000f, 0.12249f, -0.36895f, 1.13529f, 0.00000f, 2166.9f, -1156.2f, -241.3f, 1.00000f };
+#define GDF_POE_CHIN_TEX_HASH 0xF4CB30DB8F1471F0ULL // ("objects/object_ps/object_psTex_007640": his chin's wrap)
+static Gfx sGdfPoeHoodDL[3][160]; // the hood on his head, its drape on his body, and the chin wrap
+static u8 sGdfPoeHoodReady = false;
+
+// His head limb's and body limb's lists, keeping only their vertices, their limb-matrix switches and the hood's triangles
+static s32 BossGanon_Player_CutPoeHood(const char* path, Gfx* out, s32 max, u64 keep) {
+    Gfx* src = ResourceMgr_LoadGfxByName(path);
+    s32 n = 0;
+    s32 i = 0;
+    u8 hood = false;
+
+    if (src == NULL) {
+        return false;
+    }
+    while ((i < 512) && (n < max - 1)) {
+        u8 op = src[i].words.w0 >> 24;
+
+        if (op == 0xDF) {
+            break;
+        }
+        if (op == G_SETTIMG_OTR_HASH) {
+            u64 hash = ((u64)src[i + 1].words.w0 << 32) | (u32)src[i + 1].words.w1;
+
+            hood = (hash == keep);
+            i += 2;
+            continue;
+        }
+        if ((op == G_VTX_OTR_HASH) && (n < max - 2)) {
+            out[n++] = src[i];
+            out[n++] = src[i + 1];
+            i += 2;
+            continue;
+        }
+        if ((op == G_MTX) || (hood && ((op == G_TRI1) || (op == G_TRI2)))) {
+            out[n++] = src[i];
+        }
+        i += ((op == G_DL_OTR_HASH) || (op == G_MARKER) || (op == G_MTX_OTR) || (op == G_BRANCH_Z_OTR) ||
+              (op == G_MOVEMEM_OTR) || (op == G_SETTIMG_OTR_FILEPATH) || (op == G_VTX_OTR_FILEPATH) ||
+              (op == G_DL_OTR_FILEPATH))
+                 ? 2
+                 : 1;
+    }
+    gSPEndDisplayList(&out[n]);
+    return true;
+}
+
+static void BossGanon_Player_DrawPoeHood(PlayState* play, MtxF* limbs) {
+    Mtx* mtx;
+    u8* tex;
+    s32 i;
+
+    if (!sGdfPoeHoodReady) {
+        if (!BossGanon_Player_CutPoeHood("__OTR__objects/object_ps/gPoeSellerSkelLimbsLimb_00C1B8DL_009AE8",
+                                         sGdfPoeHoodDL[0], ARRAY_COUNT(sGdfPoeHoodDL[0]), GDF_POE_HOOD_TEX_HASH) ||
+            !BossGanon_Player_CutPoeHood("__OTR__objects/object_ps/gPoeSellerSkelLimbsLimb_00C1E8DL_0096C0",
+                                         sGdfPoeHoodDL[1], ARRAY_COUNT(sGdfPoeHoodDL[1]), GDF_POE_HOOD_TEX_HASH) ||
+            !BossGanon_Player_CutPoeHood("__OTR__objects/object_ps/gPoeSellerSkelLimbsLimb_00C1B8DL_009AE8",
+                                         sGdfPoeHoodDL[2], ARRAY_COUNT(sGdfPoeHoodDL[2]), GDF_POE_CHIN_TEX_HASH)) {
+            return;
+        }
+        sGdfPoeHoodReady = true;
+    }
+    tex = EnGanonMant_GetRobeTex();
+    if (tex == NULL) {
+        return;
+    }
+    // (the Poe Collector's ten limb matrices, of which the hood uses two: 5 his head's, 9 his body's)
+    mtx = Graph_Alloc(play->state.gfxCtx, 10 * sizeof(Mtx));
+    Matrix_Push();
+    for (i = 0; i < 10; i++) {
+        MtxF c;
+        s32 body = (i == 9);
+        f32 sc = body ? 1.0f : GdfTune("robe.hood_scale", 1.0f);
+
+        memcpy(&c, body ? sGdfPoeHoodC9 : sGdfPoeHoodC5, sizeof(c));
+        Matrix_Put(&limbs[body ? 1 : 10]);
+        if (body) {
+            // (its drape down his back, in his torso's space (x up, y forward, z across): drawn in tighter to his back
+            // and shorter so it stays under the cape)
+            Matrix_Translate(GdfTuneAt("robe.hood_drape_offset", 0, 0.0f), GdfTuneAt("robe.hood_drape_offset", 1, 0.0f),
+                             GdfTuneAt("robe.hood_drape_offset", 2, 0.0f), MTXMODE_APPLY);
+            Matrix_Translate(2000.0f, 0.0f, 0.0f, MTXMODE_APPLY);
+            Matrix_Scale(GdfTuneAt("robe.hood_drape_scale", 0, 1.0f), GdfTuneAt("robe.hood_drape_scale", 1, 1.0f),
+                         GdfTuneAt("robe.hood_drape_scale", 2, 1.0f), MTXMODE_APPLY);
+            Matrix_Translate(-2000.0f, 0.0f, 0.0f, MTXMODE_APPLY);
+        } else {
+            Matrix_Translate(GdfTuneAt("robe.hood_offset", 0, 0.0f), GdfTuneAt("robe.hood_offset", 1, 0.0f),
+                             GdfTuneAt("robe.hood_offset", 2, 0.0f), MTXMODE_APPLY);
+            Matrix_Scale(sc, sc, sc, MTXMODE_APPLY);
+            // (squashed toward his head: less room above it; his head's y runs down)
+            Matrix_Scale(1.0f, GdfTune("robe.hood_squash", 1.0f), 1.0f, MTXMODE_APPLY);
+        }
+        Matrix_Mult(&c, MTXMODE_APPLY);
+        Matrix_ToMtx(&mtx[i]);
+    }
+    Matrix_Pop();
+
+    OPEN_DISPS(play->state.gfxCtx);
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gSPTexture(POLY_OPA_DISP++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
+    gDPLoadTextureBlock(POLY_OPA_DISP++, tex, G_IM_FMT_RGBA, G_IM_SIZ_16b, 32, 64, 0, G_TX_MIRROR | G_TX_WRAP,
+                        G_TX_MIRROR | G_TX_WRAP, 5, 6, G_TX_NOLOD, G_TX_NOLOD);
+    gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL0, 0, SHADE, 0, 0, 0, 0, 1, 0, 0, 0, COMBINED, 0, 0, 0, COMBINED);
+    gSPSetGeometryMode(POLY_OPA_DISP++, G_LIGHTING | G_SHADE | G_SHADING_SMOOTH);
+    gSPClearGeometryMode(POLY_OPA_DISP++, G_CULL_BOTH); // (its inside shows round his face)
+    gSPSegment(POLY_OPA_DISP++, 0x0D, mtx);
+    gSPMatrix(POLY_OPA_DISP++, &mtx[5], G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_OPA_DISP++, sGdfPoeHoodDL[0]);
+    if (GdfTune("robe.hood_drape", 1.0f) != 0.0f) {
+        gSPMatrix(POLY_OPA_DISP++, &mtx[9], G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPDisplayList(POLY_OPA_DISP++, sGdfPoeHoodDL[1]);
+    }
+
+    // The chin wrap, snug round his throat: the hood's chin piece, widened round his neck and drawn up under his jaw
+    // (in his head's space: scaled about his neck's middle, then moved), its welds to the body following along
+    if (GdfTune("robe.hood_chin", 1.0f) != 0.0f) {
+        Mtx* chin = Graph_Alloc(play->state.gfxCtx, 10 * sizeof(Mtx));
+        MtxF head;
+        MtxF k;
+        MtxF headK;
+        MtxF headInv;
+        MtxF c;
+        MtxF t;
+        f32 sx = GdfTuneAt("robe.chin_scale", 0, 1.55f);
+        f32 sy = GdfTuneAt("robe.chin_scale", 1, 1.1f);
+        f32 sz = GdfTuneAt("robe.chin_scale", 2, 1.5f);
+
+        head = limbs[10];
+        SkinMatrix_SetScale(&k, sx, sy, sz);
+        k.xw = 300.0f * (1.0f - sx) + GdfTuneAt("robe.chin_offset", 0, 150.0f);
+        k.yw = 900.0f * (1.0f - sy) + GdfTuneAt("robe.chin_offset", 1, -420.0f);
+        k.zw = GdfTuneAt("robe.chin_offset", 2, 0.0f);
+        SkinMatrix_MtxFMtxFMult(&head, &k, &headK);
+        SkinMatrix_Invert(&head, &headInv);
+        for (i = 0; i < 10; i++) {
+            if (i == 9) {
+                memcpy(&c, sGdfPoeHoodC9, sizeof(c));
+                SkinMatrix_MtxFMtxFMult(&headInv, &limbs[1], &t);
+                SkinMatrix_MtxFMtxFMult(&headK, &t, &k);
+                SkinMatrix_MtxFMtxFMult(&k, &c, &t);
+            } else {
+                memcpy(&c, sGdfPoeHoodC5, sizeof(c));
+                SkinMatrix_MtxFMtxFMult(&headK, &c, &t);
+            }
+            Matrix_Push();
+            Matrix_Put(&t);
+            Matrix_ToMtx(&chin[i]);
+            Matrix_Pop();
+        }
+        gSPSegment(POLY_OPA_DISP++, 0x0D, chin);
+        gSPMatrix(POLY_OPA_DISP++, &chin[5], G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPDisplayList(POLY_OPA_DISP++, sGdfPoeHoodDL[2]);
+    }
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void BossGanon_Player_DrawArmorOn(PlayState* play, MtxF* limbs, s32 fp);
+
+static void BossGanon_Player_DrawArmor(BossGanon* this, PlayState* play) {
+    if ((this != sPlayerGanondorf) || !sGdfLimbWorldValid || !BossGanon_Player_KnightLook()) {
+        return;
+    }
+    BossGanon_Player_DrawArmorOn(play, sGdfLimbWorld, BossGanon_Player_HeadHidden(this, play));
+}
+
+// (on his limbs as drawn: their matrices, his limb order)
+// SoH: "Play as Ganondorf", the knight's helmet: Phantom Ganon's own head (object_gnd), horns, mask and all, worn over
+// his in place of his own, in the armour's metal with the same luster (the Iron Knuckle's metal texture, mapped by
+// the light as on the plate). Its mask keeps its eye holes and brow markings (in the metal's colors); its flaming hair,
+// glowing eyes and the jewel on its brow stay as they are. Cut from Phantom Ganon's head limb at first use, three ways:
+//  - the metal: the lit triangles of the mask, horns and helmet (their own textures dropped, only their geometry kept)
+//  - the mask's markings: eye holes and brow, their textures in the metal's colors
+//  - his hair, as it is
+//  - as it is: the unlit triangles (its eyes, the jewel, the dark inside of the mask) with their own textures
+// His head limb's axes are Ganondorf's head's (the Phantom Ganon skin poses it that way), so it sits on his head as is,
+// in the skin's scale (GDF_PG_SCALE).
+#define GDF_PG_HEAD_DL gPhantomGanonSkelLimbsLimb_00C628DL_0080F8
+static const u64 sGdfHelmMetalTex[] = {
+    0x7C53D11588839A26ULL, // 00BE80: horns, helmet
+    0x74074132A207416BULL, // 00A800: the helmet's shell
+};
+// (the mask's own markings, its eye holes and brow, kept: their textures drawn in the metal's colors, light for its
+// ivory and dark for its holes)
+static const u64 sGdfHelmMarkTex[] = {
+    0x5FBD268AB25482E1ULL, // 00BD80: the mask's brow
+    0xB435E0571671C8B4ULL, // 00BC80: its eye holes
+    0x485756B91FCAF486ULL, // 00B980: its eye holes, lower
+    0x7434FD547B3E3C41ULL, // 00AF80: the mask's band, with its eye slits cut through it (see-through texels)
+};
+static const u64 sGdfHelmHairTex[] = { 0xDDB63AE9FE6A56BFULL }; // 00B780: his flaming hair, as it is
+static Gfx sGdfHelmDL[4][400];
+static u8 sGdfHelmReady = false;
+// (its ears, the fins out the sides of the mask by its cheeks: left off unless tuned back. Their triangles, counted
+// through its list: 14, 16 to 19 and 21)
+static u8 sGdfHelmEars = false;
+static s32 BossGanon_Player_HelmEar(s32 tri) {
+    return !sGdfHelmEars && ((tri == 14) || ((tri >= 16) && (tri <= 19)) || (tri == 21));
+}
+static Gfx* BossGanon_Pg_NullDL(GraphicsContext* gfxCtx);
+
+// mode 0: keep vertices and the lit triangles with one of `keep`'s textures. mode 1: everything (materials too) but only
+// the unlit triangles. mode 2: as 0, with the materials too but not their colors or combiner. mode 3: as 0 with the
+// materials, all of them.
+static s32 BossGanon_Player_CutHelm(const char* path, Gfx* out, s32 max, const u64* keep, s32 nkeep, s32 mode) {
+    Gfx* src = ResourceMgr_LoadGfxByName(path);
+    s32 n = 0;
+    s32 i = 0;
+    u8 on = false;
+    u32 geo = 0;
+    s32 tri = 0;
+
+    if (src == NULL) {
+        return false;
+    }
+    while ((i < 1024) && (n < max - 3)) {
+        u8 op = src[i].words.w0 >> 24;
+        s32 size = ((op == G_DL_OTR_HASH) || (op == G_MARKER) || (op == G_MTX_OTR) || (op == G_BRANCH_Z_OTR) ||
+                    (op == G_MOVEMEM_OTR) || (op == G_SETTIMG_OTR_HASH) || (op == G_VTX_OTR_HASH) ||
+                    (op == G_SETTIMG_OTR_FILEPATH) || (op == G_VTX_OTR_FILEPATH) || (op == G_DL_OTR_FILEPATH))
+                       ? 2
+                       : 1;
+        s32 k;
+
+        if (op == 0xDF) {
+            break;
+        }
+        if (op == G_GEOMETRYMODE) {
+            geo = (geo & (src[i].words.w0 & 0xFFFFFF)) | src[i].words.w1;
+        }
+        if (op == G_SETTIMG_OTR_HASH) {
+            u64 hash = ((u64)src[i + 1].words.w0 << 32) | (u32)src[i + 1].words.w1;
+
+            on = false;
+            for (k = 0; k < nkeep; k++) {
+                on |= (hash == keep[k]);
+            }
+        }
+        if ((op == G_TRI1) || (op == G_TRI2)) {
+            s32 lit = (geo & G_LIGHTING) != 0;
+
+            if ((mode == 1) ? !lit : (on && lit)) {
+                s32 drop0 = BossGanon_Player_HelmEar(tri);
+                s32 drop1 = (op == G_TRI2) && BossGanon_Player_HelmEar(tri + 1);
+
+                if (op == G_TRI1) {
+                    if (!drop0) {
+                        out[n++] = src[i];
+                    }
+                } else if (!drop0 && !drop1) {
+                    out[n++] = src[i];
+                } else if (!drop0 || !drop1) {
+                    // (one of the pair: on its own)
+                    out[n].words.w0 = (G_TRI1 << 24) | ((drop0 ? src[i].words.w1 : src[i].words.w0) & 0xFFFFFF);
+                    out[n].words.w1 = 0;
+                    n++;
+                }
+            }
+            tri += (op == G_TRI2) ? 2 : 1;
+        } else if ((mode == 2) && ((op == G_SETCOMBINE) || (op == G_SETPRIMCOLOR) || (op == G_SETENVCOLOR))) {
+            // (left to the metal)
+        } else if ((op == G_VTX_OTR_HASH) || (op == G_VTX) || (mode != 0)) {
+            for (k = 0; k < size; k++) {
+                out[n++] = src[i + k];
+            }
+        }
+        i += size;
+    }
+    gSPEndDisplayList(&out[n]);
+    return true;
+}
+
+s32 BossGanon_Player_HelmetOn(void) {
+    return BossGanon_Player_KnightLook() && CVarGetInteger(CVAR_ENHANCEMENT("PlayAsGanondorf.KnightHelmet"), 1);
+}
+
+// The armour's colors: its metal (dark iron, or frost silver) or its trim (gold, or ice blue)
+static void BossGanon_Player_ArmorPrimEnv(Gfx** gfx, s32 trim) {
+    Gfx* g = *gfx;
+
+    gDPPipeSync(g++);
+    if (BossGanon_Player_ZoraLook()) {
+        if (trim) {
+            gDPSetPrimColor(g++, 0, 0, GdfTuneAt("armor.ice_trim_color", 0, 170), GdfTuneAt("armor.ice_trim_color", 1, 225),
+                            GdfTuneAt("armor.ice_trim_color", 2, 255), 255);
+            gDPSetEnvColor(g++, 20, 40, 80, 255);
+        } else {
+            gDPSetPrimColor(g++, 0, 0, GdfTuneAt("armor.ice_metal_color", 0, 140),
+                            GdfTuneAt("armor.ice_metal_color", 1, 165), GdfTuneAt("armor.ice_metal_color", 2, 190), 255);
+            gDPSetEnvColor(g++, 0, 10, 30, 255);
+        }
+    } else {
+        if (trim) {
+            gDPSetPrimColor(g++, 0, 0, GdfTuneAt("armor.trim_color", 0, 205), GdfTuneAt("armor.trim_color", 1, 165),
+                            GdfTuneAt("armor.trim_color", 2, 75), 255);
+            gDPSetEnvColor(g++, 25, 20, 0, 255);
+        } else {
+            gDPSetPrimColor(g++, 0, 0, GdfTuneAt("armor.metal_color", 0, 55), GdfTuneAt("armor.metal_color", 1, 65),
+                            GdfTuneAt("armor.metal_color", 2, 55), 255);
+            gDPSetEnvColor(g++, 0, 0, 0, 255);
+        }
+    }
+    *gfx = g;
+}
+
+// The Iron Knuckle plate's own material: its metal texture mapped by the light (the luster), between the two colors
+static void BossGanon_Player_PlateMaterial(Gfx** gfx, s32 trim) {
+    Gfx* g = *gfx;
+
+    gDPPipeSync(g++);
+    gSPTexture(g++, 0x0BB8, 0x0BB8, 0, G_TX_RENDERTILE, G_ON);
+    gDPLoadTextureBlock_4b(g++, gIronKnuckleMetalTex, G_IM_FMT_I, 32, 64, 0, G_TX_MIRROR | G_TX_WRAP,
+                           G_TX_MIRROR | G_TX_WRAP, 5, 6, G_TX_NOLOD, G_TX_NOLOD);
+    // (its combiner, as the Iron Knuckle's: (prim - env) * texel + env, by the light)
+    g->words.w0 = 0xFC30FE04;
+    g->words.w1 = 0x5FFEFFFE;
+    g++;
+    gDPSetRenderMode(g++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_OPA_SURF2);
+    gSPClearGeometryMode(g++, G_CULL_FRONT);
+    gSPSetGeometryMode(g++, G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR | G_SHADE | G_SHADING_SMOOTH | G_FOG |
+                                G_CULL_BACK);
+    *gfx = g;
+    BossGanon_Player_ArmorPrimEnv(gfx, trim);
+}
+
+// (for the cape's plate, drawn with the cape: z_en_ganon_mant.c)
+void BossGanon_Player_PlateMaterialExt(Gfx** gfx, s32 trim) {
+    BossGanon_Player_PlateMaterial(gfx, trim);
+}
+
+static void BossGanon_Player_DrawHelmet(PlayState* play, MtxF* limbs) {
+    f32 sc = (5132.0f / 4133.0f) * GdfTune("helmet.scale", 1.0f);
+    Gfx* g;
+
+    if (sGdfHelmEars != (GdfTune("helmet.ears", 0.0f) != 0.0f)) {
+        sGdfHelmEars = !sGdfHelmEars;
+        sGdfHelmReady = false;
+    }
+    if (!sGdfHelmReady) {
+        if (!BossGanon_Player_CutHelm(GDF_PG_HEAD_DL, sGdfHelmDL[0], ARRAY_COUNT(sGdfHelmDL[0]), sGdfHelmMetalTex,
+                                      ARRAY_COUNT(sGdfHelmMetalTex), 0) ||
+            !BossGanon_Player_CutHelm(GDF_PG_HEAD_DL, sGdfHelmDL[1], ARRAY_COUNT(sGdfHelmDL[1]), sGdfHelmHairTex,
+                                      ARRAY_COUNT(sGdfHelmHairTex), 3) ||
+            !BossGanon_Player_CutHelm(GDF_PG_HEAD_DL, sGdfHelmDL[2], ARRAY_COUNT(sGdfHelmDL[2]), NULL, 0, 1) ||
+            !BossGanon_Player_CutHelm(GDF_PG_HEAD_DL, sGdfHelmDL[3], ARRAY_COUNT(sGdfHelmDL[3]), sGdfHelmMarkTex,
+                                      ARRAY_COUNT(sGdfHelmMarkTex), 2)) {
+            return;
+        }
+        sGdfHelmReady = true;
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+    Matrix_Push();
+    Matrix_Put(&limbs[10]);
+    // (in his head's space: x forward, y down, z across)
+    Matrix_Translate(GdfTuneAt("helmet.offset", 0, 0.0f), GdfTuneAt("helmet.offset", 1, 0.0f),
+                     GdfTuneAt("helmet.offset", 2, 0.0f), MTXMODE_APPLY);
+    Matrix_RotateZ(DEG_TO_RAD(GdfTune("helmet.tilt", 0.0f)), MTXMODE_APPLY);
+    BossGanon_Player_PieceAdjust("helmet");
+    Matrix_Scale(sc, sc, sc, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    Matrix_Pop();
+
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    g = POLY_OPA_DISP;
+    BossGanon_Player_PlateMaterial(&g, false);
+    POLY_OPA_DISP = g;
+    gSPDisplayList(POLY_OPA_DISP++, sGdfHelmDL[0]);
+    // (the mask's eye holes and brow: their own textures, laid on as they were, no luster, in the metal's colors)
+    gSPClearGeometryMode(POLY_OPA_DISP++, G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
+    gSPSegment(POLY_OPA_DISP++, 0x08, BossGanon_Pg_NullDL(play->state.gfxCtx));
+    // (in the trim's color, gold or ice blue, as the armour's own markings are: in the dark metal, the holes didn't
+    // show)
+    g = POLY_OPA_DISP;
+    BossGanon_Player_ArmorPrimEnv(&g, GdfTune("helmet.marks_trim", 1.0f) != 0.0f);
+    POLY_OPA_DISP = g;
+    // (keeping the texture's alpha: its eye holes are see-through, cut by its own render mode, and the glowing eyes sit
+    // behind them)
+    gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, 0, 0, 0, TEXEL0, COMBINED, 0, SHADE,
+                      0, 0, 0, 0, COMBINED);
+    gSPDisplayList(POLY_OPA_DISP++, sGdfHelmDL[3]);
+    // (his flaming hair, its eyes and jewel in their own colors: its list calls segment 8 for a render mode)
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
+    // (its eyes' glow, as Phantom Ganon's own eye brightness)
+    gDPSetEnvColor(POLY_OPA_DISP++, GdfTuneAt("helmet.eye_color", 0, 255.0f), GdfTuneAt("helmet.eye_color", 1, 255.0f),
+                   GdfTuneAt("helmet.eye_color", 2, 255.0f), 255);
+    gSPClearGeometryMode(POLY_OPA_DISP++, G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
+    if (GdfTune("helmet.crest", 1.0f) != 0.0f) {
+        gSPDisplayList(POLY_OPA_DISP++, sGdfHelmDL[1]);
+    }
+    gSPDisplayList(POLY_OPA_DISP++, sGdfHelmDL[2]);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+// The knight's breastplate: on its emblem, where the cape's chain is clasped, the fanged face over the door to Ganon's
+// Tower (from his castle's main hall: its own model, its own stone look), facing out from his chest a little in front of
+// the chain's meeting point, so the chain runs in behind it. Or (key "emblem.style" 1) Malon's Bowser locket: her
+// brooch's own texture, half his face, mirrored into the whole of it as her model does. In his torso's space (x up, y
+// forward, z across). Keys "emblem.*": style, size (its width, torso units), offset (from the chain's point), on.
+#define GDF_TOWER_FACE_DL "__OTR__scenes/nonmq/ganontika_scene/ganontika_room_1DL_00B710"
+#define GDF_TOWER_FACE_WIDTH 265.0f // (its model's width; its middle at 0, 383, -313 in the hall, facing +z)
+
+// The tower face in the armour's own metal: its model rebuilt once into a copy with the light falling on it (its own
+// vertices carry colours, not the directions they face, so each triangle gets its own), drawn first in the plate's
+// shiny material, then its own texture laid over that as shade only, darkening the metal where its carved lines are,
+// so its detail stays. Key "emblem.lines": how dark its lines (0-255); "emblem.trim": 1 for the trim's colour.
+#define GDF_FACE_MAX_TRIS 200
+static Vtx sGdfFaceVtx[GDF_FACE_MAX_TRIS * 3];
+static Gfx sGdfFaceMetalDL[GDF_FACE_MAX_TRIS * 2 + 2];
+static Gfx sGdfFaceLinesDL[GDF_FACE_MAX_TRIS * 2 + 600];
+static u8 sGdfFaceBuilt = 0; // (1 built, 2 couldn't be)
+
+static s32 BossGanon_Player_BuildFace(void) {
+    Gfx* src = ResourceMgr_LoadGfxByName(GDF_TOWER_FACE_DL);
+    Vtx buf[64];
+    Gfx* metal = sGdfFaceMetalDL;
+    Gfx* lines = sGdfFaceLinesDL;
+    s32 nv = 0;
+    s32 i = 0;
+
+    if (sGdfFaceBuilt != 0) {
+        return sGdfFaceBuilt == 1;
+    }
+    sGdfFaceBuilt = 2;
+    if (src == NULL) {
+        return false;
+    }
+    memset(buf, 0, sizeof(buf));
+    while (i < 4096) {
+        u8 op = src[i].words.w0 >> 24;
+        s32 size = ((op == G_DL_OTR_HASH) || (op == G_MARKER) || (op == G_MTX_OTR) || (op == G_BRANCH_Z_OTR) ||
+                    (op == G_MOVEMEM_OTR) || (op == G_SETTIMG_OTR_HASH) || (op == G_VTX_OTR_HASH) ||
+                    (op == G_SETTIMG_OTR_FILEPATH) || (op == G_VTX_OTR_FILEPATH) || (op == G_DL_OTR_FILEPATH))
+                       ? 2
+                       : 1;
+        s32 k;
+
+        if (op == 0xDF) {
+            break;
+        }
+        if (op == G_VTX_OTR_HASH) {
+            uintptr_t off = src[i].words.w1;
+            u64 hash = ((u64)src[i + 1].words.w0 << 32) | (u32)src[i + 1].words.w1;
+            s32 n = (src[i].words.w0 >> 12) & 0xFF;
+            s32 v0 = ((src[i].words.w0 >> 1) & 0x7F) - n;
+            Vtx* from = (off > 0xFFFFF) ? (Vtx*)off : (Vtx*)ResourceGetDataByCrc(hash);
+
+            if (from == NULL) {
+                return false;
+            }
+            if (off <= 0xFFFFF) {
+                from = (Vtx*)((u8*)from + off);
+            }
+            for (k = 0; (k < n) && (v0 + k < 64); k++) {
+                if (v0 + k >= 0) {
+                    buf[v0 + k] = from[k];
+                }
+            }
+        } else if ((op == G_TRI1) || (op == G_TRI2)) {
+            s32 t;
+
+            for (t = 0; t < ((op == G_TRI2) ? 2 : 1); t++) {
+                u32 w = (t == 0) ? src[i].words.w0 : src[i].words.w1;
+                s32 idx[3] = { ((w >> 16) & 0xFF) / 2, ((w >> 8) & 0xFF) / 2, (w & 0xFF) / 2 };
+                Vtx* out = &sGdfFaceVtx[nv];
+                f32 ax;
+                f32 ay;
+                f32 az;
+                f32 bx;
+                f32 by;
+                f32 bz;
+                f32 nx;
+                f32 ny;
+                f32 nz;
+                f32 l;
+
+                if (nv + 3 > ARRAY_COUNT(sGdfFaceVtx)) {
+                    break;
+                }
+                for (k = 0; k < 3; k++) {
+                    out[k] = buf[idx[k] & 63];
+                }
+                ax = out[1].v.ob[0] - out[0].v.ob[0];
+                ay = out[1].v.ob[1] - out[0].v.ob[1];
+                az = out[1].v.ob[2] - out[0].v.ob[2];
+                bx = out[2].v.ob[0] - out[0].v.ob[0];
+                by = out[2].v.ob[1] - out[0].v.ob[1];
+                bz = out[2].v.ob[2] - out[0].v.ob[2];
+                nx = ay * bz - az * by;
+                ny = az * bx - ax * bz;
+                nz = ax * by - ay * bx;
+                l = sqrtf(SQ(nx) + SQ(ny) + SQ(nz));
+                for (k = 0; k < 3; k++) {
+                    if (l > 0.001f) {
+                        out[k].n.n[0] = (s8)(nx / l * 120.0f);
+                        out[k].n.n[1] = (s8)(ny / l * 120.0f);
+                        out[k].n.n[2] = (s8)(nz / l * 120.0f);
+                    }
+                    out[k].n.a = 255;
+                }
+                gSPVertex(metal++, out, 3, 0);
+                gSP1Triangle(metal++, 0, 1, 2, 0);
+                gSPVertex(lines++, out, 3, 0);
+                gSP1Triangle(lines++, 0, 1, 2, 0);
+                nv += 3;
+            }
+        } else if ((op == G_SETCOMBINE) || (op == G_SETPRIMCOLOR) || (op == G_SETENVCOLOR) || (op == G_RDPSETOTHERMODE) ||
+                   (op == G_SETOTHERMODE_L) || (op == G_GEOMETRYMODE) || (op == G_CULLDL) || (op == G_DL) ||
+                   (op == G_DL_OTR_HASH) || (op == G_DL_OTR_FILEPATH) || (op == G_ENDDL)) {
+            // (its own colours, modes and calls: left out, ours instead)
+        } else if (lines + size < &sGdfFaceLinesDL[ARRAY_COUNT(sGdfFaceLinesDL) - 2]) {
+            // (its textures: kept, for the lines pass)
+            for (k = 0; k < size; k++) {
+                *lines++ = src[i + k];
+            }
+        }
+        i += size;
+    }
+    gSPEndDisplayList(metal++);
+    gSPEndDisplayList(lines++);
+    sGdfFaceBuilt = (nv > 0) ? 1 : 2;
+    return sGdfFaceBuilt == 1;
+}
+
+#define GDF_RM_LINES(clk)                                                                                  \
+    (AA_EN | Z_CMP | IM_RD | CVG_DST_WRAP | CLR_ON_CVG | FORCE_BL | ZMODE_DEC | \
+     GBL_c##clk(G_BL_CLR_IN, G_BL_A_IN, G_BL_CLR_MEM, G_BL_1MA))
+
+static void BossGanon_Player_DrawFaceMetal(PlayState* play, Mtx* mtx) {
+    Gfx* g;
+
+    OPEN_DISPS(play->state.gfxCtx);
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    g = POLY_OPA_DISP;
+    BossGanon_Player_PlateMaterial(&g, GdfTune("emblem.trim", 1.0f) != 0.0f);
+    POLY_OPA_DISP = g;
+    gSPClearGeometryMode(POLY_OPA_DISP++, G_CULL_BOTH);
+    gSPMatrix(POLY_OPA_DISP++, mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_OPA_DISP++, sGdfFaceMetalDL);
+
+    // (its lines: black, as dark as its texture is, over the metal)
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gSPMatrix(POLY_XLU_DISP++, mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gDPPipeSync(POLY_XLU_DISP++);
+    gSPClearGeometryMode(POLY_XLU_DISP++, G_CULL_BOTH | G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR | G_FOG);
+    gSPTexture(POLY_XLU_DISP++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
+    gDPSetCombineLERP(POLY_XLU_DISP++, 0, 0, 0, 0, 1, TEXEL0, PRIMITIVE, 0, 0, 0, 0, COMBINED, 0, 0, 0, COMBINED);
+    gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 0, 0, 0, (u8)GdfTune("emblem.lines", 170.0f));
+    gDPSetRenderMode(POLY_XLU_DISP++, G_RM_PASS, GDF_RM_LINES(2));
+    gSPDisplayList(POLY_XLU_DISP++, sGdfFaceLinesDL);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static Vtx sGdfLocketVtx[4] = {
+    VTX(50, 0, -50, 0, 1024, 255, 255, 255, 255),
+    VTX(50, 0, 50, 1024, 1024, 255, 255, 255, 255),
+    VTX(-50, 0, 50, 1024, 0, 255, 255, 255, 255),
+    VTX(-50, 0, -50, 0, 0, 255, 255, 255, 255),
+};
+
+static void BossGanon_Player_DrawLocket(PlayState* play, MtxF* limbs) {
+    s32 face = (GdfTune("emblem.style", 0.0f) == 0.0f);
+    f32 width = GdfTune("emblem.size", face ? 550.0f : 900.0f);
+
+    if ((GdfTune("emblem.on", 1.0f) == 0.0f) || !BossGanon_Player_KnightLook() || (GdfTune("clasp.on", 1.0f) == 0.0f)) {
+        return;
+    }
+    if (face && (ResourceMgr_LoadGfxByName(GDF_TOWER_FACE_DL) == NULL)) {
+        face = false;
+    }
+    OPEN_DISPS(play->state.gfxCtx);
+    Matrix_Push();
+    Matrix_Put(&limbs[1]);
+    Matrix_Translate(GdfTuneAt("clasp.neck_point", 0, 1700.0f) + GdfTuneAt("emblem.offset", 0, 0.0f),
+                     GdfTuneAt("clasp.neck_point", 1, 1500.0f) + GdfTuneAt("emblem.offset", 1, face ? 1.0f : 250.0f),
+                     GdfTuneAt("clasp.neck_point", 2, 0.0f) + GdfTuneAt("emblem.offset", 2, 0.0f), MTXMODE_APPLY);
+    BossGanon_Player_PieceAdjust("emblem");
+    if (face) {
+        // (its model's across, up and forward to his torso's across, up and forward)
+        MtxF turn = { 0 };
+        f32 sc = width / GDF_TOWER_FACE_WIDTH;
+
+        turn.xy = 1.0f;
+        turn.yz = 1.0f;
+        turn.zx = 1.0f;
+        turn.ww = 1.0f;
+        Matrix_Mult(&turn, MTXMODE_APPLY);
+        Matrix_Scale(sc, sc, sc, MTXMODE_APPLY);
+        Matrix_Translate(0.0f, -383.0f, 313.0f, MTXMODE_APPLY);
+        if ((GdfTune("emblem.metal", 1.0f) != 0.0f) && BossGanon_Player_BuildFace()) {
+            Mtx* mtx = MATRIX_NEWMTX(play->state.gfxCtx);
+
+            Matrix_Pop();
+            BossGanon_Player_DrawFaceMetal(play, mtx);
+        } else {
+            Gfx_SetupDL_25Opa(play->state.gfxCtx);
+            gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            Matrix_Pop();
+            gSPDisplayList(POLY_OPA_DISP++, GDF_TOWER_FACE_DL);
+        }
+    } else {
+        Matrix_Scale(width / 100.0f, width / 100.0f, width / 100.0f, MTXMODE_APPLY);
+        Gfx_SetupDL_25Opa(play->state.gfxCtx);
+        gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        Matrix_Pop();
+        gDPPipeSync(POLY_OPA_DISP++);
+        gSPClearGeometryMode(POLY_OPA_DISP++, G_CULL_BOTH | G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
+        gSPTexture(POLY_OPA_DISP++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
+        gDPLoadTextureBlock(POLY_OPA_DISP++, gMalonChildBowserTex, G_IM_FMT_RGBA, G_IM_SIZ_16b, 16, 32, 0,
+                            G_TX_MIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_CLAMP, 4, 5, G_TX_NOLOD, G_TX_NOLOD);
+        gDPSetCombineLERP(POLY_OPA_DISP++, 0, 0, 0, TEXEL0, 0, 0, 0, TEXEL0, 0, 0, 0, COMBINED, 0, 0, 0, COMBINED);
+        gDPSetRenderMode(POLY_OPA_DISP++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_TEX_EDGE2);
+        gSPVertex(POLY_OPA_DISP++, sGdfLocketVtx, 4, 0);
+        gSP2Triangles(POLY_OPA_DISP++, 0, 1, 2, 0, 0, 2, 3, 0);
+    }
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void BossGanon_Player_DrawArmorOn(PlayState* play, MtxF* limbs, s32 fp) {
+    static const char* sDLs[GDF_ARMOR_SLOTS] = {
+        object_ik_DL_01C7B8, object_ik_DL_01CEE0, object_ik_DL_01CB58, object_ik_DL_01CCA0, object_ik_DL_01D638,
+        object_ik_DL_01D2B0, object_ik_DL_01D3F8, NULL,                NULL,                object_ik_DL_01C130,
+        object_ik_DL_01BE98, NULL,                object_ik_DL_016118, object_ik_DL_01C550, object_ik_DL_01C2B8,
+        object_ik_DL_016340, object_ik_DL_016658, object_ik_DL_0164A0, object_ik_DL_016568, object_ik_DL_016278,
+        object_ik_DL_0151F0, object_ik_DL_015380, gIronKnuckleTorsoDL, object_ik_DL_01C6D8,
+    };
+    // (the rivets and the emblem on the breastplate, the back plate's and the pauldrons' markings)
+    static const struct {
+        s8 slot;
+        const char* dl;
+    } sMarks[] = {
+        { 20, gIronKnuckleArmorRivetAndSymbolDL },
+        { 21, object_ik_DL_016CD8 },
+        { 16, object_ik_DL_016F88 },
+        { 18, object_ik_DL_016EE8 },
+    };
+    Mtx* mtx;
+    s32 i;
+
+    mtx = Graph_Alloc(play->state.gfxCtx, GDF_ARMOR_SLOTS * sizeof(Mtx));
+    Matrix_Push();
+    for (i = 0; i < GDF_ARMOR_SLOTS; i++) {
+        MtxF c;
+
+        memcpy(&c, sGdfArmorMtx[i], sizeof(c));
+        Matrix_Put(&limbs[sGdfArmorLimb[i]]);
+        Matrix_Mult(&c, MTXMODE_APPLY);
+        // (tuning: each group of pieces sized and moved, in the piece's own space)
+        {
+            static const char* sGroupScale[] = { "armor.skirt_scale", "armor.legs_scale", "armor.arms_scale",
+                                                 "armor.pauldrons_scale", "armor.chest_scale" };
+            static const char* sGroupOffset[] = { "armor.skirt_offset", "armor.legs_offset", "armor.arms_offset",
+                                                  "armor.pauldrons_offset", "armor.chest_offset" };
+            static const s8 sGroup[GDF_ARMOR_SLOTS] = { 0, 0, 1, 1, 0, 1, 1, -1, -1, 2, 2, -1,
+                                                        2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4 };
+            // (defaults: as tuned in game, 22 Nov: the skirt larger and lower, the leg pieces a little smaller)
+            static const f32 sDefScale[] = { 1.27f, 0.9f, 1.0f, 1.0f, 1.0f };
+            static const f32 sDefOffsetY[] = { -50.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+            s32 g = sGroup[i];
+
+            if (g >= 0) {
+                f32 sc = GdfTune(sGroupScale[g], sDefScale[g]);
+
+                Matrix_Translate(GdfTuneAt(sGroupOffset[g], 0, 0.0f), GdfTuneAt(sGroupOffset[g], 1, sDefOffsetY[g]),
+                                 GdfTuneAt(sGroupOffset[g], 2, 0.0f), MTXMODE_APPLY);
+                Matrix_Scale(sc, sc, sc, MTXMODE_APPLY);
+            }
+        }
+        Matrix_ToMtx(&mtx[i]);
+    }
+    Matrix_Pop();
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    // A black knight's colors: dark iron, gold trim
+    if (BossGanon_Player_ZoraLook()) {
+        // (the ice knight: frost silver, ice blue trim)
+        gSPSegment(POLY_OPA_DISP++, 0x08,
+                   BossGanon_Player_ArmorColor(play->state.gfxCtx, GdfTuneAt("armor.ice_metal_color", 0, 140),
+                                               GdfTuneAt("armor.ice_metal_color", 1, 165),
+                                               GdfTuneAt("armor.ice_metal_color", 2, 190), 0, 10, 30));
+        gSPSegment(POLY_OPA_DISP++, 0x09,
+                   BossGanon_Player_ArmorColor(play->state.gfxCtx, GdfTuneAt("armor.ice_trim_color", 0, 170),
+                                               GdfTuneAt("armor.ice_trim_color", 1, 225),
+                                               GdfTuneAt("armor.ice_trim_color", 2, 255), 20, 40, 80));
+    } else {
+        gSPSegment(POLY_OPA_DISP++, 0x08,
+                   BossGanon_Player_ArmorColor(play->state.gfxCtx, GdfTuneAt("armor.metal_color", 0, 55),
+                                               GdfTuneAt("armor.metal_color", 1, 65),
+                                               GdfTuneAt("armor.metal_color", 2, 55), 0, 0, 0));
+        gSPSegment(POLY_OPA_DISP++, 0x09,
+                   BossGanon_Player_ArmorColor(play->state.gfxCtx, GdfTuneAt("armor.trim_color", 0, 205),
+                                               GdfTuneAt("armor.trim_color", 1, 165),
+                                               GdfTuneAt("armor.trim_color", 2, 75), 25, 20, 0));
+    }
+    // (the pieces are an Iron Knuckle's skinned limbs: some of their vertices go by the limb above's matrix)
+    gSPSegment(POLY_OPA_DISP++, 0x0D, mtx);
+    for (i = 0; i < ARRAY_COUNT(sGdfArmorDrawn); i++) {
+        s32 slot = sGdfArmorDrawn[i];
+
+        // (in first person, nothing on his shoulders right in front of the camera)
+        if (fp && (slot >= 16) && (slot <= 19)) {
+            continue;
+        }
+        gSPMatrix(POLY_OPA_DISP++, &mtx[slot], G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPDisplayList(POLY_OPA_DISP++, sDLs[slot]);
+    }
+
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    for (i = 0; i < ARRAY_COUNT(sMarks); i++) {
+        if (fp && (sMarks[i].slot >= 16) && (sMarks[i].slot <= 19)) {
+            continue;
+        }
+        gSPMatrix(POLY_XLU_DISP++, &mtx[sMarks[i].slot], G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPDisplayList(POLY_XLU_DISP++, sMarks[i].dl);
+    }
+
+    CLOSE_DISPS(play->state.gfxCtx);
+
+    // (the helmet, unless he's looking out from under it)
+    if (!fp && BossGanon_Player_HelmetOn()) {
+        BossGanon_Player_DrawHelmet(play, limbs);
+    }
+    BossGanon_Player_DrawLocket(play, limbs);
+}
+
 static void BossGanon_Draw_Impl(Actor* thisx, PlayState* play) {
     s32 i;
     BossGanon* this = (BossGanon*)thisx;
@@ -1504,6 +2930,14 @@ static void BossGanon_Draw_Impl(Actor* thisx, PlayState* play) {
     // SoH: "Play as Ganondorf", sword stance
     if (GDF_IS_PLAYER(this)) {
         BossGanon_Player_DrawSword(this, play);
+        BossGanon_Player_DrawWarlockFire(this, play);
+        if (!BossGanon_Player_IsPhantom()) {
+            BossGanon_Player_DrawArmor(this, play);
+            if ((this == sPlayerGanondorf) && sGdfLimbWorldValid && BossGanon_Player_RobeHoodOn() &&
+                !BossGanon_Player_HeadHidden(this, play)) {
+                BossGanon_Player_DrawPoeHood(play, sGdfLimbWorld);
+            }
+        }
         // His lowest point, for the ground offset
         sGdfMeshLowValid = sGdfMeshLowYNext < 1.0e8f;
         if (sGdfMeshLowValid) {
@@ -2124,7 +3558,7 @@ void BossGanon_DrawEffects(PlayState* play) {
 // model, animations, cape, effects and draw code are shared with the boss.
 // ================================================================================================
 
-#define CVAR_PLAY_AS_GDF(var) "gModes.PlayAsGanondorf." var
+#define CVAR_PLAY_AS_GDF(var) CVAR_ENHANCEMENT("PlayAsGanondorf." var)
 
 // ---- Killing NPCs (option, permanent) ----
 // Every attack volume he puts out in a frame is noted here (cylinders from his pound, aura, slam and projectiles,
@@ -2133,10 +3567,10 @@ void BossGanon_DrawEffects(PlayState* play) {
 #define GDF_MAX_AT_VOLUMES 24
 typedef struct {
     u8 isSegment;
-    Vec3f a; // cylinder: bottom centre; segment: one end
-    Vec3f b; // segment: other end
+    Vec3f a;     // cylinder: bottom centre; segment: one end
+    Vec3f b;     // segment: other end
     f32 radius;
-    f32 height; // cylinder
+    f32 height;  // cylinder
 } GdfAtVolume;
 static GdfAtVolume sGdfAtVolumes[GDF_MAX_AT_VOLUMES];
 static s32 sGdfAtCount = 0;
@@ -2156,38 +3590,36 @@ static void BossGanon_Player_NoteCylinder(ColliderCylinder* cyl) {
     v->height = cyl->dim.height;
 }
 
+static void BossGanon_Player_NoteSegment(Vec3f* a, Vec3f* b, f32 radius) {
+    GdfAtVolume* v;
+
+    if (!GanondorfKills_IsEnabled() || (sGdfAtCount >= GDF_MAX_AT_VOLUMES)) {
+        return;
+    }
+    v = &sGdfAtVolumes[sGdfAtCount++];
+    v->isSegment = true;
+    v->a = *a;
+    v->b = *b;
+    v->radius = radius;
+}
+
 static void BossGanon_Player_SetAT(BossGanon* this, PlayState* play) {
     BossGanon_Player_NoteCylinder(&this->collider);
     CollisionCheck_SetAT(play, &play->colChkCtx, &this->collider.base);
 }
 
-// The NPC (as a column from its feet to its head) touches the volume
-
-// ---- The guards hunt him (after a murder in the market) ----
-// A murder anywhere in Castle Town makes him wanted. While he's wanted, alarm bells ring through the market and
-// guards come for him with their spears, a new one running in for every one he cuts down (three in the market, six
-// on the castle grounds, where they swarm him). It lasts until he leaves the market by the drawbridge.
-s32 Object_Spawn(ObjectContext* objectCtx, s16 objectId);
-static u8 sGdfWanted = false;
-static s16 sGdfLastScene = -1;
-static s16 sGdfBellTimer = 0;
-
 // Scene changes: leaving the market entrance for Hyrule Field (over the drawbridge) ends it
 static void BossGanon_Player_ManhuntSceneChange(PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
 
-// A new guard, out of sight behind the camera, on the ground
-
 static void BossGanon_Player_UpdateManhunt(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
 
 static void BossGanon_Player_SlayNpcs(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
-
-// Ganon (the beast form) notes his attacks here too, and runs the check while Ganondorf is hidden
 
 s32 BossGanon_Player_IsPhantom(void);
 
@@ -2203,6 +3635,28 @@ static u16 BossGanon_Player_Voice(u16 sfx) {
     (void)out;
     return sfx;
 }
+
+// Plays one of his lines (as BossGanon_Player_Voice picks it). In the knight's armour, the lines Phantom Ganon has no
+// recording of (striking the ground, getting back up, the Warlock Punch's yell) are Ganondorf's, played deeper and
+// with more echo so they sit with Phantom Ganon's voice.
+static void BossGanon_Player_Say(Actor* actor, u16 sfx) {
+    static f32 sDeep;
+    static s8 sEcho;
+    u16 out = BossGanon_Player_Voice(sfx);
+    u16 id = (out & SFX_FLAG) ? out : (out + SFX_FLAG);
+
+    if (!BossGanon_Player_IsPhantom() && BossGanon_Player_KnightLook() && (GdfTune("voice.knight", 1.0f) != 0.0f) &&
+        ((id == NA_SE_EN_GANON_HIT_GND) || (id == NA_SE_EN_GANON_RESTORE) || (id == NA_SE_EN_GANON_DARKWAVE) ||
+         (id == NA_SE_EN_GANON_BIGMASIC))) {
+        sDeep = GdfTune("voice.deep_pitch", 0.8f);
+        sEcho = (s8)GdfTune("voice.deep_echo", 40.0f);
+        Audio_PlaySfxGeneral(out, &actor->projectedPos, 4, &sDeep, &gSfxDefaultFreqAndVolScale, &sEcho);
+        return;
+    }
+    Audio_PlayActorSound2(actor, out);
+}
+
+static void BossGanon_Player_Thump(Actor* actor);
 
 void BossGanon_Player_Update(Actor* thisx, PlayState* play);
 void BossGanon_PlayerLightBall_Update(Actor* thisx, PlayState* play);
@@ -2233,6 +3687,25 @@ static s32 BossGanon_Player_HasTrident(void);
 static s32 BossGanon_Player_ApplyTridentAttack(BossGanon* this);
 // His dagger: drawn from the sheath on his leg into his right fist (the model only, for a stance to come)
 static u8 sGdfDagger = false; // the dagger drawn (its stance is not in the game yet: the model is kept for it)
+// The fists stance (D-Pad Left's fourth): bare-handed, guard up; B a jab and cross, a hook, an uppercut; R + B the
+// Warlock Punch
+static u8 sGdfFists = false;
+static u8 sGdfFistsPending = false; // into it once the trident has come apart
+static f32 sGdfFistIdleFrame = 0.0f;
+static void BossGanon_Player_EnterFists(BossGanon* this, PlayState* play);
+static void BossGanon_Player_SetupStompOrPound(BossGanon* this, PlayState* play);
+static void BossGanon_Player_ApplyFistStance(BossGanon* this);
+static void BossGanon_Player_ApplyStrafeLean(BossGanon* this);
+static s32 BossGanon_Player_TrySpearStorm(BossGanon* this, PlayState* play);
+static s32 BossGanon_Player_ApplyFistAttack(BossGanon* this);
+static void BossGanon_Player_WarlockImpact(BossGanon* this, PlayState* play);
+static void BossGanon_Player_DrawWarlockFire(BossGanon* this, PlayState* play);
+static s16 sGdfWarlockBurst = 0; // frames into the Warlock Punch's burst of fire (0: none)
+#define GDF_WARLOCK_BURST_FRAMES 14
+static Vec3f sGdfWarlockBurstPos;
+static s16 sGdfWarlockBurstYaw;
+static f32 sGdfWarlockBurstScale = 1.0f; // 1: the Warlock Punch, smaller for the combo's punches
+static s16 sGdfWarlockBurstFrames = GDF_WARLOCK_BURST_FRAMES;
 static s32 BossGanon_Player_DaggerOut(void);
 static void BossGanon_Player_DrawDagger(BossGanon* this, PlayState* play);
 static void BossGanon_Player_SetBlade(BossGanon* this, Vec3f* base, Vec3f* tip);
@@ -2240,6 +3713,7 @@ static void BossGanon_Player_ApplyClipRoot(BossGanon* this, const Vec3s* root, s
 static void BossGanon_Player_ApplyClip(BossGanon* this, const Vec3s (*clip)[13], s32 count, f32 frame, s32 loop,
                                        f32 weight, f32 body);
 static const Vec3s sGdfClipRun[21][13];
+static const Vec3s sGdfClipStab[32][13];
 static const Vec3s sGdfClipJump[21][13];
 static const Vec3s sGdfClipLadder[24][13];
 static const Vec3s sGdfClipLadderTop[34][13];
@@ -2257,6 +3731,7 @@ static void BossGanon_Player_UpdateRoam(BossGanon* this, PlayState* play);
 void BossGanon_Player_Brood(BossGanon* this, PlayState* play);
 void BossGanon_Player_Laugh(BossGanon* this, PlayState* play);
 void BossGanon_Player_SetupOrgan(BossGanon* this, PlayState* play);
+void BossGanon_Player_HeroIntro(BossGanon* this, PlayState* play);
 void BossGanon_Player_Organ(BossGanon* this, PlayState* play);
 void BossGanon_Player_SetupDarkAura(BossGanon* this, PlayState* play);
 void BossGanon_Player_Ride(BossGanon* this, PlayState* play);
@@ -2266,6 +3741,7 @@ void BossGanon_Player_SetupLedgeClimb(BossGanon* this, PlayState* play);
 static void BossGanon_Player_PlaceLedgeClimb(BossGanon* this, PlayState* play);
 static f32 BossGanon_Player_RunBump(f32 phase, f32 center, f32 width);
 void BossGanon_Player_ItemGet(BossGanon* this, PlayState* play);
+static s32 BossGanon_Player_ShowingItem(PlayState* play);
 static void BossGanon_Player_TwistLean(BossGanon* this, f32 twist, f32 lean);
 static s32 BossGanon_Player_GetSeat(PlayState* play, Vec3f* seat);
 void BossGanon_Player_DarkAura(BossGanon* this, PlayState* play);
@@ -2361,11 +3837,14 @@ static ColliderCylinderInit sPlayerPoundCylinderInit = {
 #define GDF_GRAB_FLYING 2
 #define GDF_GRAB_DOWN 3
 static Actor* sGdfGrabActor = NULL;
-static u32 sGdfGrabBusyFrame = 0;
-static u32 sGdfLastBFrame = 0xFFFF0000; // when Ganondorf last pressed B (the volley) // the last frame he held someone
-                                        // (Invasion mode's grab cooldown)
+static u32 sGdfGrabBusyFrame = 0; // the last frame he held someone (Invasion mode's grab cooldown)
 static u8 sGdfGrabState = GDF_GRAB_NONE;
 static u8 sGdfGrabIsEnemy = false;
+// SoH: bosses too: who's held is a boss (lifted, slammed, and hit as it comes to)
+static u8 sGdfGrabIsBoss = false;
+static Actor* sGdfBossSlam = NULL;  // the boss he's just slammed
+static s16 sGdfBossSlamHit = 0;     // frames his blow still lands on it as it comes to
+static s16 sGdfBossSlamWindow = 0;  // frames it still counts as hit by whatever weapon it needs
 static f32 sGdfGrabNeck = 0.0f;
 static f32 sGdfGrabArmWeight = 0.0f;
 static Vec3f sGdfGrabVel;
@@ -2395,6 +3874,11 @@ s32 BossGanon_Player_IsBusy(Actor* thisx) {
     // Not the dark aura: he moves freely while holding it. Nor the trident's flight: he walks about while it's out
 }
 
+// z_collision_check.c: his attacks carry every damage type and go through every defense, like Majora's
+s32 BossGanon_IsPlayerAttack(Actor* actor) {
+    return (actor != NULL) && (actor->id == ACTOR_PLAYER_GDF);
+}
+
 // Whether Ganondorf is free to start something (used for levitation)
 
 static f32 BossGanon_Player_GetHoverHeight(void) {
@@ -2409,25 +3893,13 @@ static f32 BossGanon_Player_GetHeightAboveLink(BossGanon* this) {
     return BossGanon_Player_GetHoverHeight() + (Math_SinS(this->unk_1A2 * 1500) * 3.0f);
 }
 
-// ------------------------------------------------------------------------------------------------
-// SoH: "Play as Ganondorf", walking on the ground
-//
-// His boss model has no walk, so the walk of young Ganondorf (object_gndd, the cutscene model) is retargeted onto it
-// at runtime, from the game's own files. The two skeletons match limb for limb except that the boss model has an
-// extra shoulder joint on each arm; the upper arms are corrected for it, so the arms swing the same way. Faster
-// than his natural pace the cycle speeds up and the stride widens, into a run.
-// ------------------------------------------------------------------------------------------------
-
-// z_skelanime.c
-void SkelAnime_GetFrameData(AnimationHeader* animation, s32 frame, s32 limbCount, Vec3s* frameTable);
-
 #define GDF_LIMB_COUNT_PLAYER 25 // gGanondorfSkel
 #define GDF_YOUNG_WALK_JOINTS 24 // 23 limbs + the root translation
 #define GDF_WALK_CYCLE_FRAMES 30.0f
 #define GDF_WALK_NATURAL_SPEED 2.3f // world units per frame at the animation's own pace
 #define GDF_WALK_MAX_RATE 2.5f
 #define GDF_WALK_MAX_STRIDE 1.6f
-#define GDF_ANKLE_HEIGHT 9.9f   // his ankles above the floor when standing
+#define GDF_ANKLE_HEIGHT 9.9f // his ankles above the floor when standing
 #define GDF_SOLE_CLEARANCE 2.5f // his lowest point (soles, toes, knees, knuckles) above the floor
 #define GDF_LEFT_FOOT_BODYPART 14
 #define GDF_RIGHT_FOOT_BODYPART 11
@@ -2447,12 +3919,79 @@ static const s8 sGdfBossToYoungLimb[GDF_LIMB_COUNT_PLAYER] = {
 // limb it hangs from, its offset and its set, scaled from his younger build to the boss model's by the length of
 // their shins. Drawn on the boss model's matching limb.
 #define GDF_YOUNG_KNIFE_JOINTS 32
-static s8 sGdfKnifeState = 0;     // 0 not looked up yet, 1 found, -1 not found
-static s8 sGdfKnifeBossLimb = -1; // the boss limb (as the draw callbacks count them) it hangs from
-static Vec3f sGdfKnifePos;        // its joint, in that limb's space
-static Vec3s sGdfKnifeRot;        // its set
-static f32 sGdfKnifeScale = 1.0f; // young model to boss model
+static s8 sGdfKnifeState = 0;      // 0 not looked up yet, 1 found, -1 not found
+static s8 sGdfKnifeBossLimb = -1;  // the boss limb (as the draw callbacks count them) it hangs from
+static Vec3f sGdfKnifePos;         // its joint, in that limb's space
+static Vec3s sGdfKnifeRot;         // its set
+static f32 sGdfKnifeScale = 1.0f;  // young model to boss model
 static const char* sGdfKnifeDL = NULL;
+
+static void BossGanon_Player_FindKnife(void) {
+    FlexSkeletonHeader* young = (FlexSkeletonHeader*)ResourceGetDataByName(gYoungGanondorfSkel);
+    FlexSkeletonHeader* boss = (FlexSkeletonHeader*)ResourceGetDataByName(gGanondorfSkel);
+    StandardLimb** ylimbs;
+    StandardLimb** blimbs;
+    Vec3s frame[GDF_YOUNG_KNIFE_JOINTS];
+    s32 count, k = -1, parent = -1, i;
+    f32 yShin, bShin;
+
+    sGdfKnifeState = -1;
+    if ((young == NULL) || (boss == NULL)) {
+        return;
+    }
+    ylimbs = (StandardLimb**)young->sh.segment;
+    blimbs = (StandardLimb**)boss->sh.segment;
+    count = young->sh.limbCount;
+    if ((count > GDF_YOUNG_KNIFE_JOINTS - 1) || (boss->sh.limbCount < 21)) {
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        if ((ylimbs[i] != NULL) && (ylimbs[i]->dList != NULL) && (strstr((const char*)ylimbs[i]->dList, "Knife") != NULL)) {
+            k = i;
+            sGdfKnifeDL = (const char*)ylimbs[i]->dList;
+            break;
+        }
+    }
+    if (k < 0) {
+        return;
+    }
+    // Its parent: the limb whose child, or one of whose child's siblings, it is
+    for (i = 0; (i < count) && (parent < 0); i++) {
+        s32 c = (ylimbs[i] != NULL) ? ylimbs[i]->child : LIMB_DONE;
+
+        while ((c != LIMB_DONE) && (c < count)) {
+            if (c == k) {
+                parent = i;
+                break;
+            }
+            c = ylimbs[c]->sibling;
+        }
+    }
+    if (parent < 0) {
+        return;
+    }
+    // The boss model's limb for that one (the walk's own limb map)
+    for (i = 0; i < GDF_LIMB_COUNT_PLAYER; i++) {
+        if (sGdfBossToYoungLimb[i] == parent) {
+            sGdfKnifeBossLimb = (s8)(i + 1);
+            break;
+        }
+    }
+    if (sGdfKnifeBossLimb < 0) {
+        return;
+    }
+    // His younger build to the boss model's: by the shins (young 17, boss 20, as the walk maps them)
+    yShin = sqrtf(SQ((f32)ylimbs[17]->jointPos.x) + SQ((f32)ylimbs[17]->jointPos.y) + SQ((f32)ylimbs[17]->jointPos.z));
+    bShin = sqrtf(SQ((f32)blimbs[20]->jointPos.x) + SQ((f32)blimbs[20]->jointPos.y) + SQ((f32)blimbs[20]->jointPos.z));
+    sGdfKnifeScale = ((yShin > 1.0f) && (bShin > 1.0f)) ? (bShin / yShin) : 1.0f;
+    sGdfKnifePos.x = ylimbs[k]->jointPos.x * sGdfKnifeScale;
+    sGdfKnifePos.y = ylimbs[k]->jointPos.y * sGdfKnifeScale;
+    sGdfKnifePos.z = ylimbs[k]->jointPos.z * sGdfKnifeScale;
+    // Its set, as it hangs in his standing pose
+    SkelAnime_GetFrameData((AnimationHeader*)gYoungGanondorfWalkAnim, 0, count + 1, frame);
+    sGdfKnifeRot = frame[k + 1];
+    sGdfKnifeState = 1;
+}
 
 // ---- The dagger, drawn ----
 // Made when first needed from the game's own models (in the player's ROM; nothing of them is in our files):
@@ -2470,27 +4009,208 @@ static Gfx sGdfBladeGfx[GDF_DAGGER_GFX];
 static Vtx sGdfBladeVtx[GDF_BLADE_VTX];
 static s8 sGdfDaggerBuilt = 0; // 0 not yet, 1 built, -1 couldn't be
 
-#define GDF_KSWORD_A0 (-5.66f)     // the Kokiri blade's foot, along it ((x + y) / sqrt 2)
-#define GDF_KSWORD_LEN 45.3f       // its foot to its point
-#define GDF_DAGGER_MOUTH_Y (-3.0f) // the sheath's mouth (knife space)
+#define GDF_KSWORD_A0 (-5.66f)      // the Kokiri blade's foot, along it ((x + y) / sqrt 2)
+#define GDF_KSWORD_LEN 45.3f        // its foot to its point
+#define GDF_DAGGER_MOUTH_Y (-3.0f)  // the sheath's mouth (knife space)
 #define GDF_DAGGER_MOUTH_Z (-52.0f)
-#define GDF_DAGGER_MID_X 107.0f    // the middle of its thickness
-#define GDF_DAGGER_T0_Y (-0.9353f) // the blade's way out of the mouth (down the hilt's line)
+#define GDF_DAGGER_MID_X 107.0f     // the middle of its thickness
+#define GDF_DAGGER_T0_Y (-0.9353f)  // the blade's way out of the mouth (down the hilt's line)
 #define GDF_DAGGER_T0_Z (-0.3539f)
-#define GDF_DAGGER_N_Y 0.3539f // the way the sheath curves from there
+#define GDF_DAGGER_N_Y 0.3539f      // the way the sheath curves from there
 #define GDF_DAGGER_N_Z (-0.9353f)
 #define GDF_DAGGER_RADIUS 1634.0f
-#define GDF_DAGGER_S_PER_A 30.06f // knife units of curve per unit of Kokiri blade (90% of the sheath's 1513)
-#define GDF_DAGGER_WIDTH 22.0f    // across the blade (its half width 7.8 to 172, inside the sheath)
+#define GDF_DAGGER_S_PER_A 30.06f   // knife units of curve per unit of Kokiri blade (90% of the sheath's 1513)
+#define GDF_DAGGER_WIDTH 22.0f      // across the blade (its half width 7.8 to 172, inside the sheath)
 #define GDF_DAGGER_THICK 10.0f
-#define GDF_DAGGER_HILT_Y 520.0f // the middle of the hilt, where his fist closes
+#define GDF_DAGGER_HILT_Y 520.0f    // the middle of the hilt, where his fist closes
 #define GDF_DAGGER_HILT_Z 150.0f
 #define GDF_DAGGER_HILT_X 106.0f
 
+static s32 BossGanon_Player_TwoSlot(u8 op) {
+    return (op == 0x20) || (op == 0x31) || (op == 0x32) || (op == 0x33) || (op == 0x35) || (op == 0x36) ||
+           (op == 0x42);
+}
+
 // A point along the curved blade: `a` along the Kokiri blade from its foot, `w` across it, `t` through it
+static void BossGanon_Player_DaggerPoint(f32 a, f32 w, f32 t, Vec3f* out, f32* ty, f32* tz, f32* ny, f32* nz) {
+    f32 th = a * GDF_DAGGER_S_PER_A / GDF_DAGGER_RADIUS;
+    f32 sn = sinf(th);
+    f32 cs = cosf(th);
+
+    *ty = cs * GDF_DAGGER_T0_Y + sn * GDF_DAGGER_N_Y;
+    *tz = cs * GDF_DAGGER_T0_Z + sn * GDF_DAGGER_N_Z;
+    *ny = -sn * GDF_DAGGER_T0_Y + cs * GDF_DAGGER_N_Y;
+    *nz = -sn * GDF_DAGGER_T0_Z + cs * GDF_DAGGER_N_Z;
+    out->x = GDF_DAGGER_MID_X + t * GDF_DAGGER_THICK;
+    out->y = GDF_DAGGER_MOUTH_Y + GDF_DAGGER_RADIUS * (sn * GDF_DAGGER_T0_Y + (1.0f - cs) * GDF_DAGGER_N_Y) +
+             *ny * w * GDF_DAGGER_WIDTH;
+    out->z = GDF_DAGGER_MOUTH_Z + GDF_DAGGER_RADIUS * (sn * GDF_DAGGER_T0_Z + (1.0f - cs) * GDF_DAGGER_N_Z) +
+             *nz * w * GDF_DAGGER_WIDTH;
+}
+
+static void BossGanon_Player_BendBladeVtx(Vtx* out, const Vtx* in) {
+    f32 x = in->v.ob[0];
+    f32 y = in->v.ob[1];
+    f32 nx = (s8)in->n.n[0];
+    f32 ny = (s8)in->n.n[1];
+    f32 nz = (s8)in->n.n[2];
+    f32 na = (nx + ny) * 0.70710678f;
+    f32 nw = (nx - ny) * 0.70710678f;
+    f32 ty, tz, cy, cz;
+    Vec3f p;
+
+    *out = *in;
+    BossGanon_Player_DaggerPoint((x + y) * 0.70710678f - GDF_KSWORD_A0, (x - y) * 0.70710678f, in->v.ob[2], &p, &ty,
+                                 &tz, &cy, &cz);
+    out->v.ob[0] = (s16)p.x;
+    out->v.ob[1] = (s16)p.y;
+    out->v.ob[2] = (s16)p.z;
+    // its normal turned with it (lit by his scene's lights, like his own)
+    out->n.n[0] = (s8)CLAMP(nz, -127.0f, 127.0f);
+    out->n.n[1] = (s8)CLAMP(na * ty + nw * cy, -127.0f, 127.0f);
+    out->n.n[2] = (s8)CLAMP(na * tz + nw * cz, -127.0f, 127.0f);
+}
+
+static s32 BossGanon_Player_BuildDagger(void) {
+    Gfx* knife;
+    Gfx* sword;
+    Vtx* swordVtx;
+    void* fabric;
+    void* jewel;
+    s32 i, ns = 0, nh = 0, nb = 0, hilt = false, seenTri = false;
+
+    if (sGdfDaggerBuilt != 0) {
+        return sGdfDaggerBuilt > 0;
+    }
+    sGdfDaggerBuilt = -1;
+    knife = (Gfx*)ResourceGetDataByName(sGdfKnifeDL);
+    sword = (Gfx*)ResourceGetDataByName("__OTR__objects/object_gi_sword_1/gGiKokiriSwordDL");
+    swordVtx = (Vtx*)ResourceGetDataByName("__OTR__objects/object_gi_sword_1/object_gi_sword_1Vtx_000000");
+    fabric = ResourceGetDataByName(gYoungGanondorfGerudoFabricTex);
+    jewel = ResourceGetDataByName(gYoungGanondorfChestAndKnifeJewelTex);
+    if ((knife == NULL) || (sword == NULL) || (swordVtx == NULL) || (fabric == NULL) || (jewel == NULL)) {
+        return false;
+    }
+    // The knife: its triangles sorted by the texture they're drawn with; everything else to both
+    for (i = 0; i < 4 * GDF_DAGGER_GFX; i++) {
+        u8 op = (u8)(knife[i].words.w0 >> 24);
+        s32 two = BossGanon_Player_TwoSlot(op);
+        s32 tri = (op == G_TRI1) || (op == G_TRI2) || (op == G_QUAD);
+        s32 k;
+
+        if (op == G_ENDDL) {
+            break;
+        }
+        if ((ns + 3 > GDF_DAGGER_GFX) || (nh + 3 > GDF_DAGGER_GFX)) {
+            return false;
+        }
+        if (op == 0x20) {
+            u64 h = ((u64)(u32)knife[i + 1].words.w0 << 32) | (u32)knife[i + 1].words.w1;
+            void* tex = ResourceGetDataByCrc(h);
+
+            hilt = (tex == fabric) || (tex == jewel);
+        }
+        for (k = 0; k <= two; k++) {
+            if (!tri || !hilt) {
+                sGdfSheathGfx[ns++] = knife[i + k];
+            }
+            if (!tri || hilt) {
+                sGdfHiltGfx[nh++] = knife[i + k];
+            }
+        }
+        i += two;
+    }
+    gSPEndDisplayList(&sGdfSheathGfx[ns]);
+    gSPEndDisplayList(&sGdfHiltGfx[nh]);
+    // The blade: the Kokiri Sword's first part (up to its second change of material), its vertices bent
+    for (i = 0; i < 4 * GDF_DAGGER_GFX; i++) {
+        u8 op = (u8)(sword[i].words.w0 >> 24);
+        s32 two = BossGanon_Player_TwoSlot(op);
+
+        if ((op == G_ENDDL) || ((op == G_RDPPIPESYNC) && seenTri)) {
+            break;
+        }
+        if (nb + 3 > GDF_DAGGER_GFX) {
+            return false;
+        }
+        if (op == 0x32) {
+            s32 n = (s32)((sword[i].words.w0 >> 12) & 0xFF);
+            s32 v0 = (s32)((sword[i].words.w0 >> 1) & 0x7F) - n;
+            uintptr_t off = (uintptr_t)sword[i].words.w1;
+            s32 idx = (off > 0xFFFFF) ? (s32)((Vtx*)off - swordVtx) : (s32)(off / sizeof(Vtx));
+            s32 k;
+
+            if ((idx < 0) || (idx + n > GDF_BLADE_VTX) || (v0 < 0)) {
+                return false;
+            }
+            for (k = 0; k < n; k++) {
+                BossGanon_Player_BendBladeVtx(&sGdfBladeVtx[idx + k], &swordVtx[idx + k]);
+            }
+            gSPVertex(&sGdfBladeGfx[nb++], &sGdfBladeVtx[idx], n, v0);
+            i += two;
+            continue;
+        }
+        if ((op == G_TRI1) || (op == G_TRI2) || (op == G_QUAD)) {
+            seenTri = true;
+        }
+        sGdfBladeGfx[nb++] = sword[i];
+        if (two) {
+            sGdfBladeGfx[nb++] = sword[i + 1];
+        }
+        i += two;
+    }
+    if (!seenTri) {
+        return false;
+    }
+    gSPEndDisplayList(&sGdfBladeGfx[nb]);
+    sGdfDaggerBuilt = 1;
+    return true;
+}
 
 static void BossGanon_Player_DrawKnife(BossGanon* this, PlayState* play, s32 limbIndex) {
-    // Play as Ganondorf (2S2H): not ported yet
+    if (sGdfKnifeState == 0) {
+        BossGanon_Player_FindKnife();
+    }
+    if ((sGdfKnifeState != 1) || (limbIndex != sGdfKnifeBossLimb) || (sGdfKnifeDL == NULL)) {
+        return;
+    }
+    OPEN_DISPS(play->state.gfxCtx);
+    Matrix_Push();
+    // In the knight's armour: worn over the armour's skirt, not under it (moved straight out from his middle by the
+    // skirt's thickness)
+    if ((this == sPlayerGanondorf) && BossGanon_Player_KnightLook()) {
+        MtxF cur;
+        Vec3f w;
+        f32 dx, dz, d;
+        f32 push = GdfTune("armor.dagger_push", 4.0f);
+
+        Matrix_MultVec3f(&sGdfKnifePos, &w);
+        dx = w.x - this->actor.world.pos.x;
+        dz = w.z - this->actor.world.pos.z;
+        d = sqrtf(SQ(dx) + SQ(dz));
+        if (d > 0.01f) {
+            Matrix_Get(&cur);
+            cur.xw += dx / d * push;
+            cur.zw += dz / d * push;
+            cur.yw += GdfTune("armor.dagger_lift", 0.0f);
+            Matrix_Put(&cur);
+        }
+    }
+    Matrix_TranslateRotateZYX(&sGdfKnifePos, &sGdfKnifeRot);
+    // (and, over the armour, turned as tuned: degrees about the sheath's own axes, x across the blade's thickness)
+    if ((this == sPlayerGanondorf) && BossGanon_Player_KnightLook()) {
+        Matrix_RotateZ(DEG_TO_RAD(GdfTuneAt("armor.dagger_rot", 2, 30.0f)), MTXMODE_APPLY);
+        Matrix_RotateY(DEG_TO_RAD(GdfTuneAt("armor.dagger_rot", 1, -30.0f)), MTXMODE_APPLY);
+        Matrix_RotateX(DEG_TO_RAD(GdfTuneAt("armor.dagger_rot", 0, 20.0f)), MTXMODE_APPLY);
+    }
+    Matrix_Scale(sGdfKnifeScale, sGdfKnifeScale, sGdfKnifeScale, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    // (drawn, only the sheath stays on his leg: the hilt is in his hand)
+    gSPDisplayList(POLY_OPA_DISP++, (BossGanon_Player_DaggerOut() && BossGanon_Player_BuildDagger())
+                                        ? (Gfx*)sGdfSheathGfx
+                                        : (Gfx*)sGdfKnifeDL);
+    Matrix_Pop();
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
 static void BossGanon_Player_RotToMtx(Vec3s* rot, f32 m[3][3]) {
@@ -2516,8 +4236,15 @@ static void BossGanon_Player_RotToMtx(Vec3s* rot, f32 m[3][3]) {
 static void BossGanon_Player_MtxToRot(f32 m[3][3], Vec3s* rot) {
     f32 sy = CLAMP(-m[2][0], -1.0f, 1.0f);
 
-    rot->x = RADF_TO_BINANG(atan2f(m[2][1], m[2][2]));
     rot->y = RADF_TO_BINANG(asinf(sy));
+    // Turned a quarter about y (gimbal lock: x and z turn about the same axis): only x - z (or x + z) is defined, and
+    // reading x and z apart from the near-zero entries gives noise that jitters the limb. Put it all in x.
+    if ((SQ(m[2][1]) + SQ(m[2][2])) < 1e-6f) {
+        rot->z = 0;
+        rot->x = (sy > 0.0f) ? RADF_TO_BINANG(atan2f(m[0][1], m[0][2])) : RADF_TO_BINANG(atan2f(-m[0][1], -m[0][2]));
+        return;
+    }
+    rot->x = RADF_TO_BINANG(atan2f(m[2][1], m[2][2]));
     rot->z = RADF_TO_BINANG(atan2f(m[1][0], m[0][0]));
 }
 
@@ -2533,12 +4260,11 @@ static void BossGanon_Player_SlerpRot(Vec3s* a, Vec3s* b, f32 t, Vec3s* out);
 
 // His arms while walking: solved like the sword poses (fists close to his body, forward and back), because young
 // Ganondorf's arms hang differently from his torso and swing far out on the boss model
-// clang-format off
 static const Vec3s sGdfWalkArmPoses[4][3] = {
-    { { 15506, 758, -14779 }, { -685, -4771, -6823 }, { 2315, 1027, -1733 } },    // right forward
-    { { 19634, -5749, -14194 }, { -1134, -4536, -6861 }, { 2247, 1229, -2127 } }, // right back
-    { { -15893, 251, -13672 }, { 25, 2864, -5541 }, { -790, 20, -1990 } },        // left forward
-    { { -18870, 6804, -16061 }, { 524, 1983, -4121 }, { -845, 196, -2362 } },     // left back
+    { { 15506, 758, -14779 }, { -685, -4771, -6823 }, { 2315, 1027, -1733 } },     // right forward
+    { { 19634, -5749, -14194 }, { -1134, -4536, -6861 }, { 2247, 1229, -2127 } },  // right back
+    { { -15893, 251, -13672 }, { 25, 2864, -5541 }, { -790, 20, -1990 } },         // left forward
+    { { -18870, 6804, -16061 }, { 524, 1983, -4121 }, { -845, 196, -2362 } },      // left back
 };
 // clang-format on
 
@@ -2632,9 +4358,12 @@ static void BossGanon_Player_ApplyWalk(BossGanon* this) {
 
     // Wider stride when running
     for (b = 1; b <= GDF_LIMB_COUNT_PLAYER; b++) {
-        walk[b].x = BossGanon_Player_ScaleAngle(joints[b].x, walk[b].x, stride);
-        walk[b].y = BossGanon_Player_ScaleAngle(joints[b].y, walk[b].y, stride);
-        walk[b].z = BossGanon_Player_ScaleAngle(joints[b].z, walk[b].z, stride);
+        // (his feet as on the run, not the sprint's wider stride: its extra turn rolled his foot onto its outer edge)
+        f32 st = ((b == 1 + 21) || (b == 1 + 24)) ? MIN(stride, GDF_WALK_MAX_STRIDE) : stride;
+
+        walk[b].x = BossGanon_Player_ScaleAngle(joints[b].x, walk[b].x, st);
+        walk[b].y = BossGanon_Player_ScaleAngle(joints[b].y, walk[b].y, st);
+        walk[b].z = BossGanon_Player_ScaleAngle(joints[b].z, walk[b].z, st);
     }
 
     // Straighten his pelvis: pelvis = root^T * turn * root * pelvis
@@ -2720,9 +4449,132 @@ void BossGanon_Player_Dance(BossGanon* this, PlayState* play);
 void BossGanon_Player_CsKneel(BossGanon* this, PlayState* play);
 
 static s32 BossGanon_Player_ShouldBrood(PlayState* play);
+static s32 BossGanon_Player_Warping(PlayState* play) {
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
+    return 0;
+}
+
+static f32 BossGanon_Player_SmoothStep(f32 t);
+
+static void BossGanon_Player_ApplyWarpPose(BossGanon* this, PlayState* play) {
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
+}
+
+static s32 BossGanon_Player_CanRoam(BossGanon* this, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+
+    if (!CVarGetInteger(CVAR_PLAY_AS_GDF("RoamInCutscenes"), 1) || !this->playerGrounded || this->playerHidden ||
+        gGdfIntroCs.active) {
+        return false;
+    }
+    // Link's house: he broods against the wall by the bed for the whole scene (roaming took him off across the room,
+    // at Link's height in bed: sunk in the floor)
+    if (BossGanon_Player_ShouldBrood(play)) {
+        return false;
+    }
+    // A blue warp: he goes up with Link
+    if (BossGanon_Player_Warping(play)) {
+        return false;
+    }
+    if (!(player->stateFlags1 & (PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_TALKING)) &&
+        (play->csCtx.state == CS_STATE_IDLE)) {
+        return false;
+    }
+    if ((player->doorActor != NULL) ||
+        (player->stateFlags1 & (PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_ON_HORSE |
+                                PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_CLIMBING_LEDGE | PLAYER_STATE1_DEAD))) {
+        return false;
+    }
+    return (this->actionFunc == BossGanon_Player_Float) || (this->actionFunc == BossGanon_Player_Brood) ||
+           (this->actionFunc == BossGanon_Player_Laugh) || (this->actionFunc == BossGanon_Player_Dance) ||
+           (this->actionFunc == BossGanon_Player_CsKneel) ||
+           (this->actionFunc == BossGanon_Player_SwordIdle); // (the trident or sword out: he walks with it)
+}
 
 static void BossGanon_Player_UpdateRoam(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    f32 mag;
+    s16 angle;
+    s16 yaw;
+    f32 speed;
+    Vec3f next;
+    Vec3f from;
+    Vec3f to;
+    Vec3f hit;
+    Vec3f probe;
+    CollisionPoly* poly;
+    s32 bgId;
+    f32 floorY;
+
+    if (!BossGanon_Player_CanRoam(this, play)) {
+        sGdfRoaming = false;
+        sGdfRoamSpeed = 0.0f;
+        if (sGdfRoamHold > 0) {
+            sGdfRoamHold--; // (the scene not begun yet)
+        }
+        return;
+    }
+    if (sGdfRoamHold > 0) {
+        // Left where he stands as the scene begins, on the floor there
+        sGdfRoamHold = 0;
+        if (!sGdfRoaming) {
+            probe = this->actor.world.pos;
+            probe.y += 50.0f;
+            floorY = BgCheck_EntityRaycastFloor1(&play->colCtx, &poly, &probe);
+            sGdfRoaming = true;
+            sGdfRoamSpeed = 0.0f;
+            sGdfRoamYaw = this->actor.shape.rot.y;
+            sGdfRoamFloorY = (floorY > BGCHECK_Y_MIN) ? floorY : this->playerFloorY;
+            this->playerFloorY = sGdfRoamFloorY;
+        }
+    }
+    func_80077D10(&mag, &angle, &play->state.input[0]);
+    if (mag < 8.0f) {
+        mag = 0.0f;
+    }
+    if (!sGdfRoaming && (mag <= 0.0f)) {
+        return;
+    }
+    if (!sGdfRoaming) {
+        sGdfRoaming = true;
+        sGdfRoamYaw = this->actor.shape.rot.y;
+        sGdfRoamFloorY = this->playerFloorY;
+    }
+    speed = (mag / 60.0f) * GDF_ROAM_MAX_SPEED;
+    Math_ApproachF(&sGdfRoamSpeed, (this->actionFunc == BossGanon_Player_Laugh) ? 0.0f : speed, 1.0f, 0.6f);
+    if (mag <= 0.0f) {
+        return;
+    }
+    yaw = Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + angle;
+    sGdfRoamYaw = yaw;
+    if (sGdfRoamSpeed <= 0.0f) {
+        return;
+    }
+
+    next = this->actor.world.pos;
+    next.x += Math_SinS(yaw) * sGdfRoamSpeed;
+    next.z += Math_CosS(yaw) * sGdfRoamSpeed;
+
+    // Walls: look ahead by his radius at waist height
+    from = this->actor.world.pos;
+    from.y += 40.0f;
+    to = next;
+    to.x += Math_SinS(yaw) * GDF_ROAM_RADIUS;
+    to.z += Math_CosS(yaw) * GDF_ROAM_RADIUS;
+    to.y = from.y;
+    if (BgCheck_EntityLineTest1(&play->colCtx, &from, &to, &hit, &poly, true, false, false, true, &bgId)) {
+        return;
+    }
+    // Floor: walk up and down slopes and steps, but not off a ledge
+    probe = next;
+    probe.y += 50.0f;
+    floorY = BgCheck_EntityRaycastFloor1(&play->colCtx, &poly, &probe);
+    if ((floorY <= BGCHECK_Y_MIN) || (floorY < sGdfRoamFloorY - 40.0f) || (floorY > sGdfRoamFloorY + 30.0f)) {
+        return;
+    }
+    sGdfRoamFloorY = floorY;
+    this->playerFloorY = floorY;
+    this->actor.world.pos.x = next.x;
+    this->actor.world.pos.z = next.z; // his height follows the floor through the ground offset (Update)
 }
 
 // Standing and walking, while not levitating: the walk cycle follows Link's speed
@@ -2731,7 +4583,6 @@ static void BossGanon_Player_UpdateRoam(BossGanon* this, PlayState* play) {
 // Walking (the menu's alternative walk, in place of Walking: now the "Dr. Livesey" strut, from the player's own file),
 // retargeted offline like the other Mixamo clips. They go
 // over the old walk (the young Ganondorf walk, sped up), which still takes over at a full run (the stick run).
-// clang-format off
 static const Vec3s sGdfClipWalk[45][13] = {
     { { 2922, -26797, 13168 }, { -3684, -24668, -16671 }, { 998, -29345, 6153 }, { 62, -29283, -6518 }, { 8081, -28794, -2365 }, { 4308, -29626, 1938 }, { -9116, -28534, 1642 }, { -2880, -27386, 11905 }, { -16759, 3536, -16544 }, { 15228, -566, 16504 }, { 16663, -14356, 16157 }, { 21530, -2798, 20704 }, { -25494, 4055, 15285 } },
     { { 2567, -26514, 13799 }, { -3464, -27318, -11904 }, { 1131, -29732, 3837 }, { -133, -29270, -6576 }, { 7905, -28633, -4204 }, { 4447, -29667, 285 }, { -9714, -28242, 2831 }, { -2354, -26698, 13479 }, { -16685, 3611, -16497 }, { 15505, -576, 16456 }, { 16919, -14383, 15754 }, { 22888, -4793, 18793 }, { -24499, 4326, 16766 } },
@@ -2779,8 +4630,6 @@ static const Vec3s sGdfClipWalk[45][13] = {
     { { 3386, -27933, 10407 }, { -4080, -18515, -23250 }, { 615, -28029, 10678 }, { 844, -29214, -6770 }, { 8422, -28752, 1552 }, { 2530, -29055, 7029 }, { -8684, -28710, -576 }, { -4632, -28403, 8474 }, { -16905, 3562, -16549 }, { 14758, -468, 16530 }, { 16190, -14112, 16828 }, { 19814, 3336, 22277 }, { -27967, 1116, 10797 } },
     { { 3201, -27303, 12012 }, { -4019, -21608, -20419 }, { 864, -28758, 8500 }, { 388, -29233, -6731 }, { 8237, -28845, -335 }, { 3612, -29447, 4449 }, { -8860, -28655, 618 }, { -3769, -27931, 10280 }, { -16832, 3557, -16547 }, { 15031, -517, 16519 }, { 16394, -14247, 16537 }, { 20608, 8, 21801 }, { -26856, 2495, 13136 } },
 };
-// clang-format on
-// clang-format off
 static const Vec3s sGdfClipWalkBack[36][13] = {
     { { 3396, -27770, 10830 }, { 717, -25511, -15770 }, { -497, -28788, 8427 }, { -714, -28010, -10721 }, { 7170, -24617, -15575 }, { 1623, -29773, 3306 }, { -6839, -29030, -3237 }, { 616, -25859, 15197 }, { -16723, 1863, -16411 }, { 18107, -909, 16341 }, { 16663, -14356, 16157 }, { 27326, 4596, 11497 }, { -25690, 8606, 12882 } },
     { { 3386, -28669, 8164 }, { 809, -23218, -18981 }, { -373, -28396, 9671 }, { -720, -28180, -10266 }, { 8417, -25604, -13175 }, { 2484, -29374, 5569 }, { -7247, -28196, -7243 }, { -6, -26541, 13986 }, { -16979, 1727, -16435 }, { 17994, -675, 16424 }, { 17229, -14227, 15625 }, { 27330, 5891, 10879 }, { -26805, 6470, 11817 } },
@@ -2819,8 +4668,6 @@ static const Vec3s sGdfClipWalkBack[36][13] = {
     { { 2776, -25532, 15506 }, { 677, -29391, -5976 }, { -1079, -29130, 7092 }, { -454, -27297, -12437 }, { 4729, -22348, -19447 }, { -670, -29990, 351 }, { -6989, -29134, 1540 }, { 3373, -22453, 19608 }, { -15971, 2162, -16928 }, { 18770, -1255, 16151 }, { 16970, -14053, 16216 }, { 27891, 2610, 10737 }, { -22638, 10600, 16587 } },
     { { 3089, -26644, 13436 }, { 602, -27818, -11216 }, { -776, -29013, 7594 }, { -593, -27739, -11409 }, { 5954, -23547, -17609 }, { 520, -29949, 1663 }, { -6627, -29252, -631 }, { 1712, -24481, 17255 }, { -16366, 2010, -16651 }, { 18454, -1074, 16241 }, { 16966, -14242, 16034 }, { 27563, 3453, 11329 }, { -24420, 9709, 14472 } },
 };
-// clang-format on
-// clang-format off
 static const Vec3s sGdfClipStrut[35][13] = {
     { { 11, -26228, 14563 }, { 2, -25429, -15918 }, { -368, -26861, 13356 }, { 533, 4221, -29697 }, { 4454, -28901, -6701 }, { 2050, -29589, 4505 }, { -2974, -28566, -8668 }, { -6488, -29204, 2245 }, { 13592, 2161, 15796 }, { 13638, 1049, 16102 }, { 10086, -11565, 22191 }, { 29999, -33, -207 }, { -25863, 2486, -14997 } },
     { { -16, -28218, 10186 }, { 1, -22998, -19264 }, { -321, -25334, 16066 }, { 509, 284, -29994 }, { 4242, -28901, -6838 }, { 2190, -29589, 4439 }, { -3245, -28566, -8571 }, { -6414, -29204, 2448 }, { 13927, 2179, 15865 }, { 13968, 1057, 16135 }, { 10730, -11731, 21611 }, { 29978, -33, -1149 }, { -26321, 2486, -14177 } },
@@ -2858,7 +4705,6 @@ static const Vec3s sGdfClipStrut[35][13] = {
     { { 306, -22631, 19691 }, { -69, -28496, -9380 }, { -981, -29758, 3675 }, { 672, 9029, -28601 }, { 4178, -29557, -2990 }, { 1347, -29586, 4778 }, { -2960, -29217, -6132 }, { -6778, -29200, 1201 }, { 11937, 2044, 15464 }, { 12006, 992, 15942 }, { 7466, -10553, 24481 }, { 29678, -20, 4386 }, { -23179, 2496, -18881 } },
     { { 126, -24294, 17600 }, { -11, -27253, -12542 }, { -641, -28922, 7944 }, { 567, 7404, -29066 }, { 4158, -29454, -3894 }, { 1691, -29587, 4664 }, { -3178, -29115, -6497 }, { -6667, -29200, 1699 }, { 12719, 2106, 15619 }, { 12778, 1022, 16017 }, { 8592, -11067, 23512 }, { 29919, -22, 2201 }, { -24515, 2495, -17111 } },
 };
-// clang-format on
 // The sprint (holding A): Mixamo's "Running" (21 frames to the cycle, its right foot down at frame 17, its left at
 // 6 to 7). The legs and arms as the other clips (bone directions); the pelvis, chest and head turned as the runner's
 // own are in the world (each built from the runner's hips, shoulders, neck and head, so his chest leans 11-15 degrees
@@ -2866,7 +4712,6 @@ static const Vec3s sGdfClipStrut[35][13] = {
 // stance (which twisted his whole torso 30 degrees off to one side). Checked against the source frame by frame: the
 // arms clear his torso and hips by more than an arm's thickness all through the cycle, and his feet keep their own
 // angle on his shins (the clip's foot turns tilted his toes up through every step).
-// clang-format off
 static const Vec3s sGdfClipSprint[21][13] = {
     { { 4280, -21690, 20279 }, { -2449, -4157, -29609 }, { 1650, -29858, -2399 }, { 1806, -22172, -20128 }, { 16706, -6893, -23945 }, { 9683, -28263, 2725 }, { -16583, -23762, 7771 }, { 6140, 3164, 29194 }, { -15391, 4818, -16359 }, { 18006, -2290, 16438 }, { 16663, -14356, 16157 }, { 28316, 9403, 3131 }, { -29615, 3438, -3332 } },
     { { 3025, -17758, 23990 }, { 921, -18401, -23676 }, { 2131, -27838, -10979 }, { 1386, -22803, -19445 }, { 14883, -2470, -25930 }, { 10180, -28184, -1416 }, { -19561, -18371, 13412 }, { 12509, 7497, 26217 }, { -15069, 4991, -15984 }, { 18901, -2278, 16265 }, { 16034, -14666, 16719 }, { 28620, 8867, 1505 }, { -27825, 11189, 746 } },
@@ -2890,7 +4735,6 @@ static const Vec3s sGdfClipSprint[21][13] = {
     { { 6211, -28867, 5301 }, { -7675, 19261, -21682 }, { 2106, -27054, 12792 }, { 1194, -26565, -13887 }, { 21078, -15618, -14553 }, { 6885, -26225, 12840 }, { -14613, -23617, -11345 }, { -6408, -17214, 23720 }, { -16212, 5215, -16429 }, { 15897, -2405, 16613 }, { 16317, -14117, 15975 }, { 27659, 8471, 7952 }, { -28510, 5761, -7349 } },
     { { 5798, -25766, 14229 }, { -5473, 10708, -27484 }, { 1524, -29174, 6822 }, { 1817, -23518, -18536 }, { 18308, -12145, -20428 }, { 8640, -27832, 7122 }, { -15197, -25844, -1073 }, { -1187, -7759, 28955 }, { -15840, 4908, -16557 }, { 16950, -2331, 16499 }, { 17043, -14078, 15512 }, { 28241, 8893, 4835 }, { -29172, 1459, -6846 } },
 };
-// clang-format on
 // Ground covered by one cycle of it on his legs: his stance foot travels 9.18 a frame back under him (both feet alike)
 // over 21 frames. His cadence follows his speed from it, so his feet don't slide.
 #define GDF_SPRINT_STRIDE 192.7f
@@ -2902,8 +4746,99 @@ static const Vec3s sGdfClipSprint[21][13] = {
 #define GDF_MWALK_NATURAL_STRUT 2.67f
 #define GDF_TRIDENT_RUN_NATURAL 5.29f
 
+// Z-targeting, stepping to his left or right: Mixamo's "Left Strafe Walking" and "Right Strafe Walking" (the player's
+// own files, 31 frames a cycle), retargeted like the other clips. Mixamo's strafes turn the whole body about 47 degrees
+// toward the step: turned back here so his chest faces his target (his hips stay turned some 20 degrees into the step),
+// his head ahead. Each foot comes down at its frames 23 (right) and 8 (left).
+static const Vec3s sGdfClipStrafeL[31][13] = {
+    { { 6601, -27345, 10426 }, { -11342, -22668, -16048 }, { 2998, -28392, 9214 }, { -2457, -29197, -6440 }, { 6691, -29093, 2975 }, { 555, -28820, 8312 }, { -9218, -27639, -7150 }, { -7391, -29011, -1940 }, { -20720, 4493, -18666 }, { 15991, -3722, 15886 }, { 15574, -14349, 17225 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 7787, -26502, 11705 }, { -7571, -26505, -11839 }, { 1689, -29042, 7329 }, { -3291, -28940, -7186 }, { 7854, -28937, 980 }, { 1735, -29105, 7061 }, { -9499, -27758, -6264 }, { -6949, -29184, -21 }, { -20731, 4601, -18448 }, { 16373, -3707, 15561 }, { 16747, -14226, 15969 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 8543, -26040, 12204 }, { -2825, -29136, -6564 }, { 333, -29489, 5503 }, { -4098, -28640, -7935 }, { 8766, -28655, -1439 }, { 2285, -29348, 5787 }, { -9658, -27883, -5408 }, { -6288, -29272, 1906 }, { -20669, 4677, -18382 }, { 16666, -3714, 15365 }, { 17347, -14062, 15380 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 9127, -25971, 11925 }, { 2323, -29903, -656 }, { -1060, -29742, 3782 }, { -4968, -28238, -8828 }, { 9593, -28143, -3992 }, { 2659, -29521, 4629 }, { -9776, -28006, -4485 }, { -5510, -29231, 3898 }, { -20540, 4705, -18459 }, { 16910, -3702, 15336 }, { 17739, -13923, 15122 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 9944, -25846, 11537 }, { 6940, -28745, 5057 }, { -2531, -29804, 2306 }, { -5951, -27629, -10061 }, { 10327, -27468, -6235 }, { 3345, -29599, 3563 }, { -9684, -28197, -3335 }, { -4471, -29046, 6029 }, { -20277, 4684, -18625 }, { 17140, -3616, 15501 }, { 18073, -13820, 15057 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 11474, -24498, 12969 }, { 9249, -27451, 7803 }, { -4134, -29699, 938 }, { -7015, -26771, -11579 }, { 10461, -26999, -7851 }, { 4103, -29630, 2283 }, { -9394, -28411, -2137 }, { -3331, -28704, 8061 }, { -19894, 4598, -18768 }, { 17314, -3501, 15708 }, { 18233, -13720, 15206 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 12143, -23674, 13859 }, { 9775, -26990, 8716 }, { -5654, -29454, -711 }, { -8022, -25979, -12678 }, { 9467, -26993, -9041 }, { 4297, -29689, 328 }, { -9331, -28480, -1350 }, { -2610, -28325, 9535 }, { -19651, 4551, -18769 }, { 17475, -3494, 15682 }, { 18300, -13617, 15300 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 11700, -23811, 14005 }, { 8826, -27515, 8065 }, { -7122, -29019, -2683 }, { -9155, -25219, -13423 }, { 7595, -27334, -9756 }, { 3826, -29692, -1942 }, { -9454, -28460, -817 }, { -2158, -27956, 10668 }, { -19598, 4554, -18603 }, { 17663, -3516, 15417 }, { 18354, -13510, 15218 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 11102, -23028, 15699 }, { 6561, -28791, 5295 }, { -9156, -28243, -4300 }, { -9846, -24337, -14518 }, { 5722, -27737, -9896 }, { 3148, -29585, -3848 }, { -9430, -28478, -306 }, { -1555, -27515, 11855 }, { -19592, 4500, -18279 }, { 17770, -3450, 15160 }, { 18256, -13508, 15184 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 9896, -23325, 16062 }, { 5040, -29353, 3608 }, { -10986, -27649, -3856 }, { -10201, -22890, -16492 }, { 4724, -28079, -9448 }, { 2929, -29455, -4881 }, { -8930, -28639, 248 }, { -582, -26901, 13266 }, { -19630, 4480, -18017 }, { 17683, -3266, 15157 }, { 17941, -13644, 15511 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 9418, -22458, 17520 }, { 2391, -29896, -697 }, { -11424, -27678, -1858 }, { -11384, -20088, -19155 }, { 3715, -28371, -9017 }, { 2299, -29420, -5401 }, { -8700, -28709, 358 }, { 74, -26420, 14212 }, { -19674, 4574, -17859 }, { 17600, -3182, 15039 }, { 17504, -13610, 16021 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 8553, -22822, 17493 }, { 179, -29794, -3508 }, { -10406, -28079, 1817 }, { -12325, -16466, -21839 }, { 3426, -28564, -8508 }, { 2073, -29453, -5311 }, { -8587, -28745, 40 }, { 583, -26266, 14483 }, { -19661, 4619, -17604 }, { 17599, -3217, 14819 }, { 17392, -13452, 16258 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 7344, -23879, 16609 }, { -1570, -29463, -5426 }, { -8068, -28325, 5712 }, { -12638, -13895, -23393 }, { 4175, -28771, -7403 }, { 2609, -29582, -4251 }, { -8376, -28804, -432 }, { 922, -26287, 14428 }, { -19557, 4616, -17314 }, { 17465, -3248, 14730 }, { 17662, -13345, 15954 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 6071, -25239, 15038 }, { -2994, -29126, -6533 }, { -5160, -28205, 8823 }, { -12370, -13934, -23512 }, { 5595, -28934, -5615 }, { 3626, -29690, -2319 }, { -8002, -28891, -1132 }, { 963, -26439, 14144 }, { -19701, 4571, -17306 }, { 17124, -3259, 14909 }, { 17848, -13398, 15613 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 4652, -26708, 12847 }, { -4146, -28866, -7039 }, { -2340, -27722, 11226 }, { -11358, -16274, -22498 }, { 6565, -29071, -3431 }, { 4130, -29714, 162 }, { -7969, -28847, -2080 }, { 405, -26818, 13441 }, { -20031, 4476, -17439 }, { 16813, -3243, 15120 }, { 17827, -13548, 15477 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 3038, -28002, 10328 }, { -5040, -28660, -7295 }, { 352, -27012, 13047 }, { -9725, -19922, -20213 }, { 6974, -29153, -1202 }, { 4044, -29584, 2902 }, { -8236, -28668, -3213 }, { -635, -27440, 12109 }, { -20283, 4368, -17578 }, { 16635, -3214, 15281 }, { 17835, -13733, 15362 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 1375, -28960, 7710 }, { -5802, -28482, -7423 }, { 2750, -26272, 14221 }, { -7444, -24025, -16351 }, { 7372, -29070, 754 }, { 3823, -29225, 5596 }, { -8491, -28416, -4520 }, { -1936, -28219, 9996 }, { -20515, 4263, -17799 }, { 16483, -3227, 15461 }, { 17905, -13931, 15235 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -40, -29515, 5370 }, { -6697, -28186, -7792 }, { 4794, -25716, 14687 }, { -4528, -27550, -10978 }, { 7990, -28820, 2363 }, { 3592, -28663, 8094 }, { -8755, -28074, -5931 }, { -3378, -28900, 7305 }, { -20861, 4192, -18119 }, { 16290, -3252, 15652 }, { 17835, -14088, 15305 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -1250, -29794, 3277 }, { -7779, -27720, -8431 }, { 6414, -25529, 14392 }, { -1067, -29667, -4327 }, { 8569, -28496, 3812 }, { 3050, -27976, 10395 }, { -9198, -27546, -7523 }, { -4899, -29239, 4591 }, { -21304, 4193, -18382 }, { 16050, -3218, 15751 }, { 17380, -14135, 15847 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -2328, -29880, 1332 }, { -9052, -27081, -9202 }, { 7502, -25730, 13479 }, { 2687, -29729, 2997 }, { 8916, -28162, 5233 }, { 2067, -27237, 12404 }, { -9634, -26800, -9432 }, { -6212, -29268, 2197 }, { -21897, 4184, -18572 }, { 15832, -3138, 15728 }, { 16673, -14083, 16719 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -3019, -29846, -358 }, { -10892, -25970, -10340 }, { 8630, -25319, 13581 }, { 5715, -28307, 8128 }, { 9159, -27716, 6924 }, { 911, -26401, 14217 }, { -9605, -26163, -11101 }, { -7001, -29171, 127 }, { -22772, 4113, -18738 }, { 15684, -3000, 15705 }, { 16057, -13956, 17520 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -4009, -29628, -2470 }, { -12526, -24917, -11055 }, { 10107, -24073, 14776 }, { 7152, -27456, 9747 }, { 9008, -27305, 8560 }, { -410, -25676, 15510 }, { -9399, -25830, -12020 }, { -7607, -28932, -2249 }, { -23653, 4040, -18852 }, { 15636, -2937, 15671 }, { 15673, -13810, 18015 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -5193, -29212, -4437 }, { -13795, -23948, -11669 }, { 11494, -22922, 15571 }, { 7002, -27849, 8683 }, { 8298, -27219, 9500 }, { -1723, -25376, 15909 }, { -9369, -25684, -12351 }, { -8233, -28392, -5110 }, { -24219, 3979, -18963 }, { 15644, -3072, 15657 }, { 15486, -13713, 18213 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -6266, -28719, -5998 }, { -14969, -22682, -12706 }, { 12502, -22449, 15484 }, { 6482, -28506, 6736 }, { 7350, -27344, 9914 }, { -2613, -25340, 15844 }, { -9258, -25782, -12230 }, { -8508, -27828, -7296 }, { -24278, 3928, -19105 }, { 15589, -3182, 15839 }, { 15452, -13630, 18312 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -8236, -27698, -8063 }, { -15110, -22242, -13303 }, { 12654, -22748, 14914 }, { 5531, -29065, 4964 }, { 6235, -27637, 9865 }, { -3132, -25510, 15473 }, { -9111, -25996, -11883 }, { -8535, -27539, -8292 }, { -23949, 3843, -19278 }, { 15458, -3168, 16153 }, { 15475, -13644, 18362 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -8063, -27588, -8596 }, { -15801, -20795, -14762 }, { 12044, -22530, 15727 }, { 3550, -29763, 1257 }, { 5200, -28159, 8947 }, { -3341, -26177, 14269 }, { -8932, -26106, -11777 }, { -8421, -27406, -8831 }, { -23330, 3749, -19491 }, { 15261, -3281, 16496 }, { 15394, -13847, 18366 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -4661, -29089, -5665 }, { -17741, -16610, -17588 }, { 10954, -23168, 15597 }, { 1996, -29908, -1241 }, { 4567, -28563, 7956 }, { -3152, -26922, 12855 }, { -8678, -26370, -11372 }, { -8194, -27526, -8671 }, { -22659, 3719, -19612 }, { 15011, -3391, 16762 }, { 14911, -13991, 18798 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -1711, -29901, -1729 }, { -18083, -13595, -19702 }, { 9541, -24213, 14924 }, { 1028, -29829, -3030 }, { 4330, -28795, 7217 }, { -2590, -27515, 11670 }, { -8576, -26716, -10616 }, { -8067, -27817, -7820 }, { -22033, 3775, -19584 }, { 14873, -3457, 16786 }, { 13886, -14033, 19733 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 752, -29897, 2372 }, { -17359, -12948, -20761 }, { 8067, -25309, 13941 }, { 145, -29684, -4340 }, { 4773, -28874, 6595 }, { -1449, -27963, 10769 }, { -8404, -27121, -9687 }, { -7763, -28242, -6491 }, { -21546, 3836, -19544 }, { 14971, -3496, 16708 }, { 13269, -14104, 20222 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 3003, -29280, 5804 }, { -16067, -14824, -20545 }, { 6422, -26378, 12766 }, { -773, -29503, -5383 }, { 5380, -28967, 5653 }, { -419, -28334, 9849 }, { -8494, -27367, -8884 }, { -7601, -28570, -5094 }, { -21171, 4033, -19253 }, { 15255, -3585, 16490 }, { 13621, -14263, 19662 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 4885, -28348, 8518 }, { -14121, -18396, -19031 }, { 4649, -27455, 11162 }, { -1616, -29342, -6036 }, { 6043, -29044, 4463 }, { 254, -28603, 9043 }, { -8739, -27550, -8039 }, { -7460, -28840, -3552 }, { -20855, 4271, -18909 }, { 15608, -3656, 16217 }, { 14584, -14358, 18445 }, { 0, 0, 0 }, { 0, 0, 0 } },
+};
+static const Vec3s sGdfClipStrafeR[31][13] = {
+    { { -3824, -25946, 14567 }, { 6082, -25906, -13852 }, { -861, -29285, 6452 }, { 6197, -28306, -7769 }, { 8591, -28270, -5194 }, { 2619, -28588, 8709 }, { -7682, -28955, 1607 }, { -3743, -28958, 6885 }, { -12890, 4277, -14991 }, { 16369, -3237, 17198 }, { 15260, -14343, 17532 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -5675, -25553, 14657 }, { 2872, -28824, -7804 }, { 434, -29693, 4258 }, { 7172, -27928, -8283 }, { 8949, -27839, -6703 }, { 4133, -29121, 5904 }, { -8313, -28660, 3081 }, { -3388, -28334, 9258 }, { -12487, 4257, -14679 }, { 16591, -3249, 17044 }, { 15550, -14456, 17214 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -7036, -25571, 14022 }, { -782, -29982, -689 }, { 1607, -29871, 2273 }, { 8334, -27365, -9038 }, { 9437, -27198, -8438 }, { 5590, -29282, 3360 }, { -8782, -28328, 4520 }, { -2621, -27607, 11446 }, { -12004, 4283, -14463 }, { 16828, -3178, 17010 }, { 16270, -14452, 16358 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -7981, -25705, 13251 }, { -4398, -29044, 6091 }, { 2502, -29892, 433 }, { 9842, -26549, -9914 }, { 9684, -26434, -10367 }, { 6665, -29229, 1124 }, { -9058, -27960, 6014 }, { -1506, -26841, 13315 }, { -11238, 4241, -14270 }, { 17016, -3082, 17052 }, { 17084, -14368, 15359 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -9390, -24704, 14196 }, { -6636, -27735, 9314 }, { 3220, -29795, -1364 }, { 11737, -25328, -10987 }, { 9497, -25950, -11680 }, { 7303, -29080, -1008 }, { -9154, -27494, 7766 }, { -271, -26015, 14937 }, { -10316, 4178, -14122 }, { 17114, -2956, 17075 }, { 17649, -14227, 14630 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -10672, -23625, 15099 }, { -7323, -27432, 9687 }, { 4573, -29414, -3731 }, { 13008, -24507, -11411 }, { 9357, -25759, -12203 }, { 7920, -28707, -3629 }, { -8729, -27200, 9162 }, { 1073, -25450, 15847 }, { -9540, 4129, -14022 }, { 17123, -2971, 17108 }, { 17939, -14091, 14260 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -12078, -22731, 15408 }, { -6816, -28180, 7709 }, { 5435, -29034, -5242 }, { 14430, -23194, -12403 }, { 9355, -25746, -12233 }, { 8442, -28103, -6242 }, { -7832, -27231, 9855 }, { 2235, -25276, 16004 }, { -9200, 4106, -13932 }, { 17134, -3105, 17051 }, { 18035, -13995, 14121 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -12513, -22824, 14916 }, { -6570, -28558, 6424 }, { 6977, -28320, -7021 }, { 15069, -22329, -13204 }, { 9185, -25876, -12086 }, { 8540, -27640, -7943 }, { -6812, -27476, 9935 }, { 2903, -25403, 15694 }, { -9394, 3992, -13706 }, { 17232, -3192, 16776 }, { 18044, -13969, 14061 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -13152, -21937, 15678 }, { -3702, -29660, 2565 }, { 8377, -27463, -8694 }, { 15469, -21459, -14151 }, { 9015, -26138, -11643 }, { 8477, -27516, -8426 }, { -5708, -27819, 9669 }, { 3254, -25698, 15134 }, { -9818, 3944, -13604 }, { 17393, -3139, 16432 }, { 18026, -14043, 14016 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -12629, -22012, 15999 }, { -1356, -29965, -488 }, { 5822, -28507, -7311 }, { 17232, -18143, -16550 }, { 8767, -26376, -11289 }, { 8271, -27558, -8494 }, { -4872, -28268, 8785 }, { 3255, -26391, 13889 }, { -10446, 3888, -13484 }, { 17625, -3209, 16100 }, { 18263, -14198, 13818 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -11250, -23041, 15573 }, { -287, -29889, -2562 }, { 2686, -29620, -3929 }, { 18360, -14367, -18881 }, { 8656, -26610, -10816 }, { 8169, -27706, -8102 }, { -4350, -28646, 7777 }, { 2962, -27140, 12435 }, { -11125, 3886, -13438 }, { 17841, -3347, 15980 }, { 19199, -14287, 12993 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -9540, -24274, 14825 }, { 258, -29713, -4133 }, { 23, -29999, 228 }, { 17999, -12511, -20482 }, { 8526, -26968, -10001 }, { 7965, -28056, -7031 }, { -4453, -28812, 7073 }, { 2093, -27689, 11354 }, { -11715, 3915, -13441 }, { 17866, -3418, 16022 }, { 20329, -14332, 12003 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -7591, -25520, 13824 }, { 713, -29515, -5326 }, { -2344, -29628, 4082 }, { 16936, -13276, -20903 }, { 8461, -27259, -9239 }, { 7709, -28414, -5763 }, { -5036, -28918, 6196 }, { 923, -28146, 10340 }, { -12143, 4008, -13545 }, { 17661, -3525, 16168 }, { 20564, -14471, 11966 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -5397, -26752, 12459 }, { 1110, -29338, -6166 }, { -4352, -28795, 7205 }, { 15268, -16212, -20101 }, { 8582, -27463, -8493 }, { 7513, -28714, -4364 }, { -5729, -29010, 5062 }, { 14, -28487, 9406 }, { -12544, 4211, -13844 }, { 17337, -3633, 16399 }, { 19805, -14636, 12978 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -3330, -27882, 10560 }, { 1586, -29227, -6578 }, { -6117, -27790, 9501 }, { 12922, -20351, -17857 }, { 8866, -27620, -7652 }, { 7335, -28954, -2804 }, { -6429, -29066, 3716 }, { -517, -28731, 8617 }, { -12788, 4425, -14101 }, { 16970, -3707, 16680 }, { 18647, -14695, 14385 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -1607, -28787, 8292 }, { 2162, -29128, -6849 }, { -7535, -26870, 11012 }, { 9616, -24627, -14179 }, { 9220, -27728, -6794 }, { 7045, -29141, -1079 }, { -7459, -28991, 1975 }, { -1400, -28984, 7613 }, { -12843, 4568, -14283 }, { 16581, -3742, 16997 }, { 17300, -14657, 15874 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -107, -29385, 6042 }, { 2812, -28979, -7233 }, { -8381, -26284, 11787 }, { 5225, -28037, -9306 }, { 9392, -27872, -5912 }, { 6437, -29289, 862 }, { -8528, -28761, -258 }, { -2261, -29234, 6344 }, { -12878, 4658, -14401 }, { 16244, -3736, 17245 }, { 16252, -14519, 16947 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 1314, -29702, 4008 }, { 3611, -28736, -7825 }, { -8933, -26108, 11770 }, { 148, -29784, -3587 }, { 9510, -28007, -5019 }, { 5699, -29317, 2836 }, { -9398, -28356, -2756 }, { -2672, -29434, 5149 }, { -12969, 4707, -14402 }, { 15987, -3731, 17355 }, { 15712, -14363, 17398 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 2692, -29791, 2295 }, { 4569, -28326, -8761 }, { -9440, -26214, 11123 }, { -5038, -29463, 2557 }, { 9606, -28142, -3972 }, { 4864, -29192, 4919 }, { -10156, -27745, -5205 }, { -3125, -29558, 4067 }, { -13146, 4731, -14311 }, { 15742, -3680, 17305 }, { 15266, -14238, 17641 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 4323, -29637, 1718 }, { 5473, -27382, -10967 }, { -10893, -25223, 12048 }, { -8433, -28030, 6571 }, { 9443, -28349, -2678 }, { 3781, -28895, 7124 }, { -10603, -27155, -7083 }, { -3857, -29597, 3020 }, { -13496, 4688, -14217 }, { 15535, -3541, 17110 }, { 14952, -14115, 17653 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 5990, -29393, 386 }, { 6339, -26558, -12430 }, { -12189, -23812, 13579 }, { -9745, -27173, 8164 }, { 9321, -28466, -1680 }, { 2903, -28510, 8875 }, { -10107, -26939, -8493 }, { -4295, -29658, 1391 }, { -13834, 4617, -14184 }, { 15371, -3482, 17032 }, { 14841, -14012, 17526 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 7428, -29019, -1655 }, { 7327, -25917, -13214 }, { -12166, -23747, 13714 }, { -9533, -27146, 8496 }, { 9215, -28531, -1024 }, { 2213, -28138, 10166 }, { -8766, -27102, -9414 }, { -4310, -29679, -756 }, { -13955, 4581, -14184 }, { 15203, -3492, 17131 }, { 14775, -13938, 17478 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 8884, -28497, -3000 }, { 8408, -24908, -14454 }, { -11245, -24122, 13845 }, { -7989, -28006, 7202 }, { 9099, -28583, -475 }, { 1533, -27735, 11331 }, { -6971, -27485, -9797 }, { -3867, -29611, -2871 }, { -13925, 4537, -14370 }, { 15044, -3463, 17351 }, { 14803, -13909, 17477 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 10412, -27902, -3613 }, { 9556, -23561, -15924 }, { -10680, -23226, 15700 }, { -5841, -29091, 4429 }, { 8945, -28635, 75 }, { 837, -27191, 12648 }, { -5400, -27897, -9624 }, { -3282, -29498, -4370 }, { -13938, 4493, -14746 }, { 15031, -3330, 17526 }, { 15016, -13961, 17381 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 11327, -27630, -2876 }, { 10737, -21599, -17839 }, { -9939, -22672, 16946 }, { -3650, -29760, 1020 }, { 8711, -28704, 415 }, { 153, -26602, 13868 }, { -4308, -28236, -9174 }, { -2750, -29426, -5153 }, { -13931, 4565, -15007 }, { 15138, -3189, 17618 }, { 15473, -14002, 16937 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 11070, -27883, 59 }, { 11869, -18234, -20656 }, { -9324, -22437, 17596 }, { -1174, -29873, -2494 }, { 8514, -28765, 288 }, { -460, -26278, 14466 }, { -3582, -28471, -8749 }, { -2239, -29425, -5401 }, { -13886, 4643, -15171 }, { 15170, -3173, 17787 }, { 15855, -13899, 16411 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 9343, -28227, 3993 }, { 12506, -14881, -22850 }, { -8256, -23243, 17077 }, { 810, -29602, -4800 }, { 8408, -28797, -131 }, { -874, -26237, 14521 }, { -3767, -28666, -8004 }, { -2343, -29511, -4860 }, { -13976, 4657, -15489 }, { 15205, -3220, 17985 }, { 15706, -13746, 16499 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 6598, -28287, 7504 }, { 12557, -13546, -23640 }, { -7004, -24482, 15861 }, { 2368, -29233, -6310 }, { 8084, -28882, -707 }, { -1090, -26318, 14359 }, { -4971, -28853, -6542 }, { -3222, -29640, -3334 }, { -13986, 4637, -15651 }, { 15459, -3242, 17932 }, { 15389, -13711, 16934 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 3706, -27968, 10202 }, { 11928, -14880, -23158 }, { -5666, -25949, 13947 }, { 3634, -28934, -7045 }, { 7861, -28910, -1562 }, { -824, -26587, 13873 }, { -6241, -28991, -4534 }, { -4043, -29706, -1112 }, { -13706, 4571, -15557 }, { 15814, -3249, 17717 }, { 15320, -13815, 17186 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 943, -27354, 12284 }, { 10617, -17972, -21547 }, { -4134, -27367, 11574 }, { 4635, -28699, -7410 }, { 8041, -28784, -2612 }, { 23, -27096, 12876 }, { -6854, -29117, -2291 }, { -4180, -29668, 1529 }, { -13397, 4471, -15429 }, { 16052, -3222, 17545 }, { 15359, -13976, 17297 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { -1615, -26607, 13764 }, { 8674, -21976, -18488 }, { -2445, -28527, 8958 }, { 5408, -28525, -7554 }, { 8350, -28556, -3850 }, { 1237, -27825, 11145 }, { -7171, -29130, -183 }, { -3956, -29431, 4264 }, { -13172, 4373, -15269 }, { 16201, -3216, 17390 }, { 15296, -14164, 17459 }, { 0, 0, 0 }, { 0, 0, 0 } },
+};
+#define GDF_MWALK_NATURAL_STRAFE 3.7f
 #define GDF_MWALK_FULL_SPEED 3.5f // up to this speed, the Mixamo walk alone
 #define GDF_MWALK_GONE_SPEED 5.0f // from this one, the stick run alone
+
+// Z-targeting and stepping to one side (his heading off his facing by more than "walk.strafe_from" degrees, less than
+// "walk.back_from"): 0 to his left, 1 to his right, -1 not
+static s32 BossGanon_Player_MixamoStrafe(PlayState* play, f32 speed) {
+    Player* player = GET_PLAYER(play);
+    s16 heading = player->actor.world.rot.y - player->actor.shape.rot.y;
+    s32 targeting = (player->focusActor != NULL) ||
+                    (player->stateFlags1 & (PLAYER_STATE1_Z_TARGETING | PLAYER_STATE1_PARALLEL));
+    s16 from = (s16)(GdfTune("walk.strafe_from", 35.0f) * (0x8000 / 180.0f));
+    s16 to = (s16)(GdfTune("walk.back_from", 125.0f) * (0x8000 / 180.0f));
+
+    if ((sGdfSwdWalk >= 0.0f) || sGdfRoaming || !targeting || (speed <= 0.5f) || (player->linearVelocity < -0.5f) ||
+        (GdfTune("walk.strafe", 1.0f) == 0.0f)) {
+        return -1;
+    }
+    if ((ABS(heading) <= from) || (ABS(heading) > to)) {
+        return -1;
+    }
+    return (heading > 0) ? 0 : 1; // (his yaw grows turning to his left)
+}
 
 // Walking backwards (Z-targeting), strutting, or the plain walk
 static s32 BossGanon_Player_MixamoWalkBack(PlayState* play, f32 speed) {
@@ -2912,7 +4847,19 @@ static s32 BossGanon_Player_MixamoWalkBack(PlayState* play, f32 speed) {
     s32 targeting =
         (player->focusActor != NULL) || (player->stateFlags1 & (PLAYER_STATE1_Z_TARGETING | PLAYER_STATE1_PARALLEL));
 
-    return !sGdfRoaming && targeting && (speed > 0.5f) && ((player->speedXZ < -0.5f) || (ABS(heading) > 0x5000));
+    if (sGdfSwdWalk >= 0.0f) {
+        return sGdfSwdWalkBack && (speed > 0.5f); // stepping back to his place for the Master Sword
+    }
+    if (BossGanon_Player_MixamoStrafe(play, speed) >= 0) {
+        return false;
+    }
+    return !sGdfRoaming && targeting && (speed > 0.5f) &&
+           ((player->linearVelocity < -0.5f) || (ABS(heading) > 0x5000));
+}
+
+// Either of the Z-targeting walks (back or to a side): their own cadence, no stick run blended in
+static s32 BossGanon_Player_MixamoTargetWalk(PlayState* play, f32 speed) {
+    return BossGanon_Player_MixamoWalkBack(play, speed) || (BossGanon_Player_MixamoStrafe(play, speed) >= 0);
 }
 
 // The speed his cadence is set by: the clip he's walking in (blended into the stick run's as it takes over)
@@ -2928,11 +4875,13 @@ static f32 BossGanon_Player_TridentWalkAmount(f32 speed) {
 // weapon), the plain walk and the sprint's run.
 static u8 sPlayerSwordState; // (defined below)
 static s32 BossGanon_Player_InTridentStance(void) {
-    // Play as Ganondorf (2S2H): not ported yet
-    return 0;
+    return (sPlayerSwordState != 0) && BossGanon_Player_HasTrident();
 }
 
 static f32 BossGanon_Player_WalkNaturalSpeed(BossGanon* this, PlayState* play, f32 speed) {
+    if (BossGanon_Player_MixamoStrafe(play, speed) >= 0) {
+        return GdfTune("walk.strafe_natural", GDF_MWALK_NATURAL_STRAFE);
+    }
     s32 back = BossGanon_Player_MixamoWalkBack(play, speed);
     f32 clip =
         back ? GDF_MWALK_NATURAL_BACK
@@ -2950,7 +4899,8 @@ static f32 BossGanon_Player_WalkNaturalSpeed(BossGanon* this, PlayState* play, f
 }
 
 static void BossGanon_Player_ApplyMixamoWalk(BossGanon* this, PlayState* play, f32 speed) {
-    s32 back = BossGanon_Player_MixamoWalkBack(play, speed);
+    s32 strafe = BossGanon_Player_MixamoStrafe(play, speed);
+    s32 back = BossGanon_Player_MixamoWalkBack(play, speed) || (strafe >= 0);
     s32 strut = CVarGetInteger(CVAR_PLAY_AS_GDF("StrutWalk"), 0);
     f32 phase = (this->playerWalkFrame - 1.0f) / GDF_WALK_CYCLE_FRAMES; // (his right heel lands at walk frame 1)
     f32 pace = 1.0f - CLAMP((speed - GDF_MWALK_FULL_SPEED) / (GDF_MWALK_GONE_SPEED - GDF_MWALK_FULL_SPEED), 0.0f, 1.0f);
@@ -2973,7 +4923,16 @@ static void BossGanon_Player_ApplyMixamoWalk(BossGanon* this, PlayState* play, f
         return;
     }
     // Each clip from where its right heel lands
-    if (back) {
+    if (strafe >= 0) {
+        // (stepping to a side: the right foot comes down at its frame 23)
+        if (strafe == 0) {
+            BossGanon_Player_ApplyClip(this, sGdfClipStrafeL, ARRAY_COUNT(sGdfClipStrafeL),
+                                       23.0f + phase * ARRAY_COUNT(sGdfClipStrafeL), true, w, 1.0f);
+        } else {
+            BossGanon_Player_ApplyClip(this, sGdfClipStrafeR, ARRAY_COUNT(sGdfClipStrafeR),
+                                       23.0f + phase * ARRAY_COUNT(sGdfClipStrafeR), true, w, 1.0f);
+        }
+    } else if (back) {
         BossGanon_Player_ApplyClip(this, sGdfClipWalkBack, ARRAY_COUNT(sGdfClipWalkBack),
                                    25.0f + phase * ARRAY_COUNT(sGdfClipWalkBack), true, w, 1.0f);
     } else if (strut) {
@@ -3025,6 +4984,28 @@ static void BossGanon_Player_FeetAhead(BossGanon* this, f32 weight) {
     }
 }
 
+// The cape's chain (the flame and ice capes' drawbridge-chain clasp), heard faintly as he walks, runs and stops: the
+// chains coming off a locked door, quiet and a little higher or lower each time. Keys "chain.volume" (0 = silent),
+// "chain.run_speed" (from this fast every step jingles, not every other).
+static s32 BossGanon_Player_ChainShown(void) {
+    return BossGanon_Player_KnightLook() && (GdfTune("clasp.on", 1.0f) != 0.0f) &&
+           (GdfTune("clasp.style", 1.0f) != 0.0f);
+}
+
+static void BossGanon_Player_ChainJingle(BossGanon* this, f32 speed) {
+    static f32 sFreq = 1.0f;
+    static f32 sVol = 0.3f;
+    static s8 sReverb = 0;
+    f32 vol = GdfTune("chain.volume", 0.4f);
+
+    if (!BossGanon_Player_ChainShown() || (vol <= 0.0f) || this->playerHidden) {
+        return;
+    }
+    sFreq = 1.1f + Rand_CenteredFloat(0.2f) + CLAMP(speed / 40.0f, 0.0f, 0.15f);
+    sVol = CLAMP(vol * (0.7f + CLAMP(speed / 12.0f, 0.0f, 0.5f)), 0.0f, 1.0f);
+    Audio_PlaySfxGeneral(NA_SE_EV_CHAIN_KEY_UNLOCK, &this->actor.projectedPos, 4, &sFreq, &sVol, &sReverb);
+}
+
 static void BossGanon_Player_UpdateWalk(BossGanon* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
     // Walking about on his own in a cutscene: his own speed, not Link's
@@ -3035,17 +5016,46 @@ static void BossGanon_Player_UpdateWalk(BossGanon* this, PlayState* play) {
     u8 moving;
 
     // In cutscenes the scene often moves Link itself (up the steps to the Master Sword, say) with no speed of his
-    // own: he walks as far as Link went (a jump of more than a stride is a cut, not a step)
-    if (inCs) {
+    // own: he walks as far as Link went (a jump of more than a stride is a cut, not a step). For the Master Sword's
+    // pull he walks to his own place: as far as he went himself.
+    if (sGdfSwdWalk >= 0.0f) {
+        speed = sGdfSwdWalk;
+    } else if (inCs) {
         f32 moved = Math_Vec3f_DistXZ(&player->actor.world.pos, &player->actor.prevPos);
 
         if (moved < 15.0f) {
             speed = MAX(speed, moved);
         }
     }
+    // Going through a door: Link's door animation carries him in uneven steps (some frames none), which switched his
+    // walk on and off and changed its pace every frame, fighting his stance until the door was done. Evened out there.
+    {
+        static f32 sDoorSpeed = 0.0f;
+
+        if (inCs && (player->doorActor != NULL)) {
+            sDoorSpeed += (speed - sDoorSpeed) * 0.2f;
+            speed = sDoorSpeed;
+        } else {
+            sDoorSpeed = speed;
+        }
+    }
     moving = (speed > 0.5f) && (sGdfRoaming || inCs || (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND));
     sGdfWalkSpeed = speed;
 
+    // (coming to a stop: the chain settles with a last jingle)
+    {
+        static u8 sWasMoving = false;
+        static s16 sMovedFor = 0;
+
+        sMovedFor = moving ? MIN(sMovedFor + 1, 100) : sMovedFor;
+        if (!moving && sWasMoving && (sMovedFor > 10) && this->playerGrounded) {
+            BossGanon_Player_ChainJingle(this, 2.0f);
+        }
+        if (!moving) {
+            sMovedFor = 0;
+        }
+        sWasMoving = moving;
+    }
     Math_ApproachF(&this->playerWalkWeight, moving ? 1.0f : 0.0f, 1.0f, 0.15f);
     // Sprinting (holding A): a faster cycle, longer strides and a forward lean
     Math_ApproachF(&this->playerSprintWeight, (moving && PlayAsGanondorf_IsSprinting()) ? 1.0f : 0.0f, 1.0f, 0.1f);
@@ -3056,7 +5066,7 @@ static void BossGanon_Player_UpdateWalk(BossGanon* this, PlayState* play) {
     // no sliding feet)
     {
         f32 runAmt = MAX(this->playerSprintWeight,
-                         (BossGanon_Player_InTridentStance() || BossGanon_Player_MixamoWalkBack(play, speed))
+                         (BossGanon_Player_InTridentStance() || BossGanon_Player_MixamoTargetWalk(play, speed))
                              ? 0.0f
                              : 1.0f - BossGanon_Player_TridentWalkAmount(speed));
 
@@ -3090,6 +5100,11 @@ static void BossGanon_Player_UpdateWalk(BossGanon* this, PlayState* play) {
 
                     Actor_PlaySfx(&player->actor, sfx);
                     player->stateFlags2 |= PLAYER_STATE2_FOOTSTEP;
+                    BossGanon_Player_FootDust(this, play, (i == 0) ? 1.0f : -1.0f, speed);
+                    // (the cape's chain jingling with his steps: every other step walking, each one running)
+                    if ((i == 0) || (speed > GdfTune("chain.run_speed", 6.0f))) {
+                        BossGanon_Player_ChainJingle(this, speed);
+                    }
                 }
             }
         }
@@ -3104,7 +5119,7 @@ static void BossGanon_Player_UpdateWalk(BossGanon* this, PlayState* play) {
 
         run *= this->playerWalkWeight * (1.0f - this->playerSprintWeight);
         // (the run clip leans on its own: only the trident's walk-run and backing off need this)
-        if (!BossGanon_Player_InTridentStance() && !BossGanon_Player_MixamoWalkBack(play, speed)) {
+        if (!BossGanon_Player_InTridentStance() && !BossGanon_Player_MixamoTargetWalk(play, speed)) {
             run *= BossGanon_Player_TridentWalkAmount(speed); // (fading as the run clip takes over)
         }
         if (run > 0.0f) {
@@ -3126,11 +5141,11 @@ static void BossGanon_Player_UpdateWalk(BossGanon* this, PlayState* play) {
                                    17.0f + phase * ARRAY_COUNT(sGdfClipSprint), true, runWeight, 1.0f);
     }
     BossGanon_Player_FeetAhead(this, this->playerWalkWeight);
-    sGdfCapeRunLift = this->playerWalkWeight *
-                      MAX(this->playerSprintWeight,
-                          (BossGanon_Player_InTridentStance() || BossGanon_Player_MixamoWalkBack(play, speed))
-                              ? 0.0f
-                              : 1.0f - BossGanon_Player_TridentWalkAmount(speed));
+    sGdfCapeRunLift =
+        this->playerWalkWeight * MAX(this->playerSprintWeight,
+                                     (BossGanon_Player_InTridentStance() || BossGanon_Player_MixamoTargetWalk(play, speed))
+                                         ? 0.0f
+                                         : 1.0f - BossGanon_Player_TridentWalkAmount(speed));
 }
 
 // Keeps his lowest ankle or knee at the floor (from the last draw), so any animation stands on the ground. Knees
@@ -3241,9 +5256,6 @@ static void BossGanon_Player_AimRot(Vec3f* from, Vec3f* to, s16* rotX, s16* rotY
     *rotY = Math_Atan2S(dz, dx);
     *rotX = Math_Atan2S(sqrtf(SQ(dx) + SQ(dz)), dy);
 }
-
-// Closest targetable enemy in front of `from`
-// Puzzle targets that are meant to be shot: eye switches, crystal switches, sun switches and unlit torches
 static s32 BossGanon_Player_IsPuzzleTarget(Actor* actor) {
     // Play as Ganondorf (2S2H): sun switches (Majora's Mask's eye and crystal switches are other actors, still to do)
     return actor->id == ACTOR_OBJ_LIGHTSWITCH;
@@ -3366,9 +5378,12 @@ static void BossGanon_Player_SnapToLink(BossGanon* this, PlayState* play) {
     this->actor.shape.rot.y = this->actor.world.rot.y = player->actor.shape.rot.y;
 }
 
+#define GDF_SWD_WALK_SPEED 2.5f // his walk to his place for the Master Sword's pull, a frame
+
 static void BossGanon_Player_Follow(BossGanon* this, PlayState* play, u8 controlY) {
     Player* player = GET_PLAYER(play);
     Vec3f target;
+    s32 swdWalk;
     f32 dx;
     f32 dy;
     f32 dz;
@@ -3393,7 +5408,10 @@ static void BossGanon_Player_Follow(BossGanon* this, PlayState* play, u8 control
 
     // Riding: his pelvis on the saddle
     if ((this->actionFunc == BossGanon_Player_Ride) && BossGanon_Player_GetSeat(play, &target)) {
-        target.y += CVarGetFloat(CVAR_PLAY_AS_GDF("HorseSeatHeight"), 0.0f) - 72.56f;
+        // (horse.seat_height: the adult body is about 18% bigger than the young one the ride poses come from, so he
+        // sits higher than the cutscene's rider; read live from the tuning file)
+        target.y += GdfTune("horse.seat_height", 15.0f) + CVarGetFloat(CVAR_PLAY_AS_GDF("HorseSeatHeight"), 0.0f) -
+                    72.56f;
         this->actor.world.pos = target;
         return;
     }
@@ -3401,7 +5419,7 @@ static void BossGanon_Player_Follow(BossGanon* this, PlayState* play, u8 control
     target.x = player->actor.world.pos.x;
     target.y = player->actor.world.pos.y + BossGanon_Player_GetHeightAboveLink(this);
     target.z = player->actor.world.pos.z;
-    BossGanon_Player_SwdKeepBack(play, &target);
+    swdWalk = BossGanon_Player_SwdKeepBack(play, &target);
 
     dx = target.x - this->actor.world.pos.x;
     dy = target.y - this->actor.world.pos.y;
@@ -3413,8 +5431,29 @@ static void BossGanon_Player_Follow(BossGanon* this, PlayState* play, u8 control
         return;
     }
 
-    this->actor.world.pos.x += dx * 0.5f;
-    this->actor.world.pos.z += dz * 0.5f;
+    if (swdWalk) {
+        // The Master Sword: the scene sets Link down by the stone, and Ganondorf walks to his own place behind him
+        // (at a walk, his walk cycle following, not sliding there)
+        f32 d = sqrtf(SQ(dx) + SQ(dz));
+        f32 step = MIN(d, GDF_SWD_WALK_SPEED);
+
+        if (d > 0.01f) {
+            this->actor.world.pos.x += dx / d * step;
+            this->actor.world.pos.z += dz / d * step;
+            if (step > 0.5f) {
+                // Away from the stone he steps back, still facing it; toward it or round it, he faces his way
+                f32 ox = this->actor.world.pos.x - sGdfSwd->world.pos.x;
+                f32 oz = this->actor.world.pos.z - sGdfSwd->world.pos.z;
+
+                sGdfSwdWalkBack = ((ox * dx + oz * dz) > 0.5f * d * sqrtf(SQ(ox) + SQ(oz)));
+                sGdfSwdWalkYaw = sGdfSwdWalkBack ? Math_Atan2S(-oz, -ox) : Math_Atan2S(dz, dx);
+            }
+        }
+        sGdfSwdWalk = step;
+    } else {
+        this->actor.world.pos.x += dx * 0.5f;
+        this->actor.world.pos.z += dz * 0.5f;
+    }
 
     if (controlY) {
         // Keeps up with Link's jumps
@@ -3528,7 +5567,7 @@ static void BossGanon_Player_ReadButtons(BossGanon* this, PlayState* play) {
         if (sPlayerDarkAuraMode) {
             BossGanon_Player_SetupDarkAura(this, play);
         } else if (CHECK_BTN_ALL(input->cur.button, BTN_R)) {
-            BossGanon_Player_SetupPound(this, play);
+            BossGanon_Player_SetupStompOrPound(this, play);
         } else {
             BossGanon_Player_StartAttack(this, BTN_B);
             BossGanon_Player_SetupChargeLightBall(this, play);
@@ -3537,7 +5576,7 @@ static void BossGanon_Player_ReadButtons(BossGanon* this, PlayState* play) {
         BossGanon_Player_StartAttack(this, BTN_CLEFT);
         BossGanon_Player_SetupChargeLightBall(this, play);
     } else if (useCButtons && CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
-        BossGanon_Player_SetupPound(this, play);
+        BossGanon_Player_SetupStompOrPound(this, play);
     } else if (useCButtons && bigMagicEnabled && CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
         BossGanon_Player_SetupChargeBigMagic(this, play);
     } else if (CHECK_BTN_ALL(input->press.button, BTN_DUP)) {
@@ -3547,13 +5586,18 @@ static void BossGanon_Player_ReadButtons(BossGanon* this, PlayState* play) {
     } else if (CHECK_BTN_ALL(input->press.button, BTN_DDOWN) && this->playerGrounded &&
                (this->actionFunc == BossGanon_Player_Float)) {
         BossGanon_Player_SetupDance(this, play); // nobody to grab: the dance
-    } else if (PlayAsGanondorf_OrganButtonPressed() && (GET_PLAYER(play)->actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
-        // The organ rises out of solid ground, so not while levitating
-        BossGanon_Player_SetupOrgan(this, play);
+    } else if (PlayAsGanondorf_OrganButtonPressed() &&
+               (GET_PLAYER(play)->actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
+        // The organ rises out of solid ground, so not while levitating. L3 is his ocarina (no C-button items): Link
+        // takes it out and Ganondorf plays it on the organ; with no ocarina yet, the organ alone, his theme
+        if (!(PlayAsGanondorf_UseOrganOcarina() && Player_GdfTakeOutOcarina(play))) {
+            BossGanon_Player_SetupOrgan(this, play);
+        }
     } else if (CHECK_BTN_ALL(input->cur.button, BTN_R)) {
         BossGanon_Player_SetupBlock(this, play);
     }
 }
+
 
 // ------------------------------------------------------------------------------------------------
 // SoH: "Play as Ganondorf", sword stance (D-Pad Left)
@@ -3592,40 +5636,38 @@ typedef enum {
 } GdfSwordPose;
 
 // Upper arm, forearm and hand rotations (the shoulder keeps the animation's)
-// clang-format off
 static const Vec3s sGdfSwordPoses[GDF_POSE_MAX][3] = {
-    { { 32010, 29971, 23028 }, { 1209, 4825, -8607 }, { 4289, -13661, -1643 } },   // rest
-    { { -24427, -31715, 8174 }, { 2889, 4607, -6547 }, { 16078, -601, 4283 } },    // grab
-    { { -28730, 29878, 24638 }, { 1853, 5778, -9964 }, { 13918, -710, -7349 } },   // draw_cut
+    { { 32010, 29971, 23028 }, { 1209, 4825, -8607 }, { 4289, -13661, -1643 } }, // rest
+    { { -24427, -31715, 8174 }, { 2889, 4607, -6547 }, { 16078, -601, 4283 } }, // grab
+    { { -28730, 29878, 24638 }, { 1853, 5778, -9964 }, { 13918, -710, -7349 } }, // draw_cut
     { { -24122, -27454, 32439 }, { 2425, 6842, -11812 }, { 14006, -239, -3192 } }, // h1_wind
-    { { 24675, 28341, 14931 }, { -1745, 5958, -2439 }, { -13920, -554, 8581 } },   // h1_hit
+    { { 24675, 28341, 14931 }, { -1745, 5958, -2439 }, { -13920, -554, 8581 } }, // h1_hit
     { { -29516, -23484, 10321 }, { 3176, 5670, -12897 }, { 17519, 2549, -4039 } }, // h1_follow
-    { { -30391, 30387, 16607 }, { 1421, 5733, -9965 }, { 8524, -2000, -1621 } },   // h2_hit
-    { { -25361, -31449, 24174 }, { 2409, 6432, -11162 }, { 13317, 370, -1941 } },  // h2_follow
+    { { -30391, 30387, 16607 }, { 1421, 5733, -9965 }, { 8524, -2000, -1621 } }, // h2_hit
+    { { -25361, -31449, 24174 }, { 2409, 6432, -11162 }, { 13317, 370, -1941 } }, // h2_follow
     { { -16998, -32175, -23642 }, { 2219, 8469, -11946 }, { 11727, 1137, 2273 } }, // h3_raise
-    { { 30798, 24401, 18203 }, { 793, 4581, -7324 }, { 3763, -17056, -153 } },     // h3_slam
+    { { 30798, 24401, 18203 }, { 793, 4581, -7324 }, { 3763, -17056, -153 } }, // h3_slam
     { { -29810, 25473, 11710 }, { 2110, 5219, -9589 }, { 14782, 17209, -12905 } }, // thrust
-    { { 31176, 25553, 18697 }, { -744, 6249, -13057 }, { -4786, 428, 6294 } },     // guard
-    { { 351, 2785, -8876 }, { 1613, -5640, -11036 }, { 978, 19, -3269 } },         // sheath_hold
-    { { 31232, 30617, 22845 }, { 971, 4901, -8784 }, { 4469, -12067, -2338 } },    // swing_fwd
-    { { 26886, -27634, 26633 }, { -270, 4689, -6994 }, { 1227, -6930, -2906 } },   // swing_back
+    { { 31176, 25553, 18697 }, { -744, 6249, -13057 }, { -4786, 428, 6294 } }, // guard
+    { { 351, 2785, -8876 }, { 1613, -5640, -11036 }, { 978, 19, -3269 } }, // sheath_hold
+    { { 31232, 30617, 22845 }, { 971, 4901, -8784 }, { 4469, -12067, -2338 } }, // swing_fwd
+    { { 26886, -27634, 26633 }, { -270, 4689, -6994 }, { 1227, -6930, -2906 } }, // swing_back
 };
-// clang-format on
 
-#define GDF_LEFT_ARM_LIMB 3 // upper arm; forearm and hand follow
+#define GDF_LEFT_ARM_LIMB 3  // upper arm; forearm and hand follow
 #define GDF_RIGHT_ARM_LIMB 7
 
 // Sword in his hand: fist centre, then the sword frame turned so the blade comes out along the hand's -z
 #define GDF_GRIP_X 650.0f
 #define GDF_GRIP_Y 0.0f
 #define GDF_GRIP_Z -100.0f
-#define GDF_TRIDENT_GRIP_Z -500.0f         // the trident model's grip, in the sword frame
-#define GDF_TRIDENT_TAIL_Z -2700.0f        // about where its butt end is
+#define GDF_TRIDENT_GRIP_Z -500.0f // the trident model's grip, in the sword frame
+#define GDF_TRIDENT_TAIL_Z -2700.0f // about where its butt end is
 #define GDF_TRIDENT_ATTACK_GRIP_Z -1900.0f // where he holds it to attack: near the butt end
-#define GDF_TRIDENT_CARRY_GRIP_Z 1300.0f   // the middle of the shaft, where he carries it
-#define GDF_SWORD_SCALE 1.4f               // a greatsword: about 62 units of blade on a 100 unit tall Ganondorf
-#define GDF_SWORD_GRIP_Z -500.0f           // where he holds the sword (sword frame)
-#define GDF_SHEATH_GRIP_Z 350.0f           // where he holds the sheath, just under its mouth
+#define GDF_TRIDENT_CARRY_GRIP_Z 1300.0f // the middle of the shaft, where he carries it
+#define GDF_SWORD_SCALE 1.4f // a greatsword: about 62 units of blade on a 100 unit tall Ganondorf
+#define GDF_SWORD_GRIP_Z -500.0f   // where he holds the sword (sword frame)
+#define GDF_SHEATH_GRIP_Z 350.0f   // where he holds the sheath, just under its mouth
 #define GDF_BLADE_BASE_Z -125.0f
 #define GDF_BLADE_TIP_Z 4530.0f
 
@@ -3640,6 +5682,10 @@ typedef enum {
     GDF_SWORD_ATK_SPIN,
     GDF_SWORD_ATK_SLAM,
     GDF_SWORD_ATK_WAVE,
+    GDF_SWORD_ATK_FIST1,   // fists: jab and cross
+    GDF_SWORD_ATK_FIST2,   // hook
+    GDF_SWORD_ATK_FIST3,   // uppercut
+    GDF_SWORD_ATK_WARLOCK, // the Warlock Punch
 } GdfSwordAttackId;
 
 #define GDF_KEY_FROM -1 // the arm as it was when the attack started
@@ -3665,112 +5711,48 @@ static const GdfSwordAttack sGdfSwordAttacks[] = {
     /* NONE */ { { { 0, GDF_KEY_END } }, 0, -1, -1, -1, 0, -1, 0 },
     // Draws the blade from the sheath at his hip and cuts outward in one motion
     /* DRAW */
-    { { { 0, GDF_KEY_FROM },
-        { 5, GDF_POSE_GRAB },
-        { 7, GDF_POSE_GRAB },
-        { 10, GDF_POSE_DRAW_CUT },
-        { 17, GDF_POSE_DRAW_CUT },
-        { 25, GDF_POSE_REST } },
-      25,
-      7,
-      12,
-      -1,
-      0,
-      -1,
-      NA_SE_IT_SWORD_SWING_HARD },
+    { { { 0, GDF_KEY_FROM }, { 5, GDF_POSE_GRAB }, { 7, GDF_POSE_GRAB }, { 10, GDF_POSE_DRAW_CUT },
+        { 17, GDF_POSE_DRAW_CUT }, { 25, GDF_POSE_REST } },
+      25, 7, 12, -1, 0, -1, NA_SE_IT_SWORD_SWING_HARD },
     // Back into the sheath, with a click
     /* SHEATHE */
-    { { { 0, GDF_KEY_FROM },
-        { 6, GDF_POSE_DRAW_CUT },
-        { 12, GDF_POSE_GRAB },
-        { 15, GDF_POSE_GRAB },
+    { { { 0, GDF_KEY_FROM }, { 6, GDF_POSE_DRAW_CUT }, { 12, GDF_POSE_GRAB }, { 15, GDF_POSE_GRAB },
         { 20, GDF_KEY_END } },
-      20,
-      -1,
-      -1,
-      -1,
-      0,
-      -1,
-      0 },
+      20, -1, -1, -1, 0, -1, 0 },
     /* COMBO1: horizontal slash from his right */
-    { { { 0, GDF_KEY_FROM },
-        { 3, GDF_POSE_H1_WIND },
-        { 6, GDF_POSE_H1_HIT },
-        { 9, GDF_POSE_H1_FOLLOW },
+    { { { 0, GDF_KEY_FROM }, { 3, GDF_POSE_H1_WIND }, { 6, GDF_POSE_H1_HIT }, { 9, GDF_POSE_H1_FOLLOW },
         { 18, GDF_POSE_REST } },
-      18,
-      3,
-      10,
-      5,
-      GDF_SWORD_ATK_COMBO2,
-      -1,
-      NA_SE_IT_SWORD_SWING_HARD },
+      18, 3, 10, 5, GDF_SWORD_ATK_COMBO2, -1, NA_SE_IT_SWORD_SWING_HARD },
     /* COMBO2: backhand */
     { { { 0, GDF_KEY_FROM }, { 3, GDF_POSE_H2_HIT }, { 6, GDF_POSE_H2_FOLLOW }, { 15, GDF_POSE_REST } },
-      15,
-      1,
-      7,
-      3,
-      GDF_SWORD_ATK_COMBO3,
-      -1,
-      NA_SE_IT_SWORD_SWING_HARD },
+      15, 1, 7, 3, GDF_SWORD_ATK_COMBO3, -1, NA_SE_IT_SWORD_SWING_HARD },
     /* COMBO3: overhead slam */
-    { { { 0, GDF_KEY_FROM },
-        { 6, GDF_POSE_H3_RAISE },
-        { 10, GDF_POSE_H3_SLAM },
-        { 20, GDF_POSE_H3_SLAM },
+    { { { 0, GDF_KEY_FROM }, { 6, GDF_POSE_H3_RAISE }, { 10, GDF_POSE_H3_SLAM }, { 20, GDF_POSE_H3_SLAM },
         { 30, GDF_POSE_REST } },
-      30,
-      7,
-      11,
-      -1,
-      0,
-      10,
-      NA_SE_IT_SWORD_SWING_HARD },
+      30, 7, 11, -1, 0, 10, NA_SE_IT_SWORD_SWING_HARD },
     /* THRUST: out of a dash */
     { { { 0, GDF_KEY_FROM }, { 3, GDF_POSE_THRUST }, { 11, GDF_POSE_THRUST }, { 18, GDF_POSE_REST } },
-      18,
-      2,
-      10,
-      -1,
-      0,
-      -1,
-      NA_SE_IT_SWORD_SWING_HARD },
+      18, 2, 10, -1, 0, -1, NA_SE_IT_SWORD_SWING_HARD },
     /* SPIN: a full turn with the blade out */
     { { { 0, GDF_KEY_FROM }, { 3, GDF_POSE_H1_HIT }, { 16, GDF_POSE_H1_HIT }, { 24, GDF_POSE_REST } },
-      24,
-      3,
-      16,
-      -1,
-      0,
-      -1,
-      NA_SE_IT_ROLLING_CUT },
+      24, 3, 16, -1, 0, -1, NA_SE_IT_ROLLING_CUT },
     /* SLAM: overhead into the ground, with a shockwave */
-    { { { 0, GDF_KEY_FROM },
-        { 8, GDF_POSE_H3_RAISE },
-        { 12, GDF_POSE_H3_SLAM },
-        { 24, GDF_POSE_H3_SLAM },
+    { { { 0, GDF_KEY_FROM }, { 8, GDF_POSE_H3_RAISE }, { 12, GDF_POSE_H3_SLAM }, { 24, GDF_POSE_H3_SLAM },
         { 32, GDF_POSE_REST } },
-      32,
-      9,
-      13,
-      -1,
-      0,
-      12,
-      NA_SE_IT_SWORD_SWING_HARD },
+      32, 9, 13, -1, 0, 12, NA_SE_IT_SWORD_SWING_HARD },
     /* WAVE: a slash that sends dark energy flying */
-    { { { 0, GDF_KEY_FROM },
-        { 5, GDF_POSE_H1_WIND },
-        { 9, GDF_POSE_H1_HIT },
-        { 12, GDF_POSE_H1_FOLLOW },
+    { { { 0, GDF_KEY_FROM }, { 5, GDF_POSE_H1_WIND }, { 9, GDF_POSE_H1_HIT }, { 12, GDF_POSE_H1_FOLLOW },
         { 20, GDF_POSE_REST } },
-      20,
-      7,
-      11,
-      -1,
-      0,
-      9,
-      NA_SE_IT_SWORD_SWING_HARD },
+      20, 7, 11, -1, 0, 9, NA_SE_IT_SWORD_SWING_HARD },
+    // The fists (their arms and body come from the clips, BossGanon_Player_ApplyFistAttack)
+    /* FIST1: a left jab, then a right cross */
+    { { { 0, GDF_KEY_FROM }, { 16, GDF_POSE_REST } }, 16, 4, 11, 5, GDF_SWORD_ATK_FIST2, -1, NA_SE_IT_SWORD_SWING },
+    /* FIST2: a left hook */
+    { { { 0, GDF_KEY_FROM }, { 17, GDF_POSE_REST } }, 17, 4, 7, 5, GDF_SWORD_ATK_FIST3, -1, NA_SE_IT_SWORD_SWING },
+    /* FIST3: a rising right uppercut */
+    { { { 0, GDF_KEY_FROM }, { 17, GDF_POSE_REST } }, 17, 5, 8, -1, 0, -1, NA_SE_IT_SWORD_SWING_HARD },
+    /* WARLOCK: a long dark wind-up, then one straight right that lands like thunder */
+    { { { 0, GDF_KEY_FROM }, { 44, GDF_POSE_REST } }, 44, 23, 27, -1, 0, 24, NA_SE_IT_SWORD_SWING_HARD },
 };
 
 // His whole body moves with the sword: the upper body twists into the swing (positive: turned to his left) and
@@ -3788,59 +5770,59 @@ typedef struct {
 static const GdfSwordBodyKey sGdfSwordBody[][6] = {
     /* NONE */ { { -1 } },
     /* DRAW: turn to the sheath at his left hip, then unwind into the cut */
-    { { 0, 0, 0, 0 },
-      { 5, 0x1800, 0x0A00, 20 },
-      { 7, 0x1C00, 0x0A00, 30 },
-      { 10, -0x2000, 0x0600, 90 },
-      { 17, -0x1400, 0x0300, 70 },
-      { 25, 0, 0, 0 } },
+    { { 0, 0, 0, 0 }, { 5, 0x1800, 0x0A00, 20 }, { 7, 0x1C00, 0x0A00, 30 }, { 10, -0x2000, 0x0600, 90 },
+      { 17, -0x1400, 0x0300, 70 }, { 25, 0, 0, 0 } },
     /* SHEATHE: lift, then turn to the hip and look down at it */
-    { { 0, 0, 0, 0 },
-      { 6, -0x0C00, -0x0300, 0 },
-      { 12, 0x1800, 0x0C00, 20 },
-      { 15, 0x1800, 0x0C00, 20 },
-      { 20, 0, 0, 0 },
-      { -1 } },
+    { { 0, 0, 0, 0 }, { 6, -0x0C00, -0x0300, 0 }, { 12, 0x1800, 0x0C00, 20 }, { 15, 0x1800, 0x0C00, 20 },
+      { 20, 0, 0, 0 }, { -1 } },
     /* COMBO1: wind up turned right, unwind to the left */
-    { { 0, 0, 0, 0 },
-      { 3, -0x2400, 0x0200, 30 },
-      { 6, 0x1400, 0x0A00, 100 },
-      { 9, 0x2800, 0x0800, 100 },
-      { 18, 0, 0, 0 },
-      { -1 } },
+    { { 0, 0, 0, 0 }, { 3, -0x2400, 0x0200, 30 }, { 6, 0x1400, 0x0A00, 100 }, { 9, 0x2800, 0x0800, 100 },
+      { 18, 0, 0, 0 }, { -1 } },
     /* COMBO2: backhand, unwinding to the right */
-    { { 0, 0x2800, 0x0800, 100 }, { 3, -0x0800, 0x0A00, 100 }, { 6, -0x2800, 0x0800, 100 }, { 15, 0, 0, 0 }, { -1 } },
-    /* COMBO3: rear back, then bend into the slam */
-    { { 0, -0x2800, 0x0800, 100 },
-      { 6, -0x0800, -0x0C00, 40 },
-      { 10, 0, 0x1C00, 100 },
-      { 20, 0, 0x1800, 100 },
-      { 30, 0, 0, 0 },
+    { { 0, 0x2800, 0x0800, 100 }, { 3, -0x0800, 0x0A00, 100 }, { 6, -0x2800, 0x0800, 100 }, { 15, 0, 0, 0 },
       { -1 } },
+    /* COMBO3: rear back, then bend into the slam */
+    { { 0, -0x2800, 0x0800, 100 }, { 6, -0x0800, -0x0C00, 40 }, { 10, 0, 0x1C00, 100 }, { 20, 0, 0x1800, 100 },
+      { 30, 0, 0, 0 }, { -1 } },
     /* THRUST: right shoulder forward, leaning into it */
     { { 0, 0, 0, 0 }, { 3, -0x1400, 0x1000, 100 }, { 11, -0x1000, 0x0C00, 100 }, { 18, 0, 0, 0 }, { -1 } },
     /* SPIN: crouched forward while he turns */
     { { 0, 0, 0, 0 }, { 3, 0, 0x0800, 60 }, { 16, 0, 0x0800, 60 }, { 24, 0, 0, 0 }, { -1 } },
     /* SLAM */
-    { { 0, 0, 0, 0 },
-      { 8, -0x0800, -0x1000, 40 },
-      { 12, 0, 0x2000, 100 },
-      { 24, 0, 0x1C00, 100 },
-      { 32, 0, 0, 0 },
+    { { 0, 0, 0, 0 }, { 8, -0x0800, -0x1000, 40 }, { 12, 0, 0x2000, 100 }, { 24, 0, 0x1C00, 100 }, { 32, 0, 0, 0 },
       { -1 } },
     /* WAVE: like the first slash, flung wider */
-    { { 0, 0, 0, 0 },
-      { 5, -0x2800, 0x0200, 40 },
-      { 9, 0x1800, 0x0C00, 100 },
-      { 12, 0x2C00, 0x0800, 100 },
-      { 20, 0, 0, 0 },
-      { -1 } },
+    { { 0, 0, 0, 0 }, { 5, -0x2800, 0x0200, 40 }, { 9, 0x1800, 0x0C00, 100 }, { 12, 0x2C00, 0x0800, 100 },
+      { 20, 0, 0, 0 }, { -1 } },
+    // The fists: their body comes from the clips
+    /* FIST1 */ { { -1 } },
+    /* FIST2 */ { { -1 } },
+    /* FIST3 */ { { -1 } },
+    /* WARLOCK */ { { -1 } },
 };
 
 // Persists across areas (the player Ganondorf is spawned again in every scene)
 static u8 sPlayerSwordState = GDF_SWORD_OFF;
 
+static s32 BossGanon_Player_DaggerOut(void) {
+    return sGdfDagger && (sPlayerSwordState == GDF_SWORD_DRAWN);
+}
+
 // His sword or trident is out: the C-buttons are its moves, not Link's items
+s32 BossGanon_Player_InStance(void) {
+    return sPlayerSwordState != GDF_SWORD_OFF;
+}
+
+// Super armour ("ganondorf.super_armor"): readying and throwing his ball of magic (B), and spinning his trident up
+// for the throw (C-Right): struck then, he takes the blow without flinching out of it
+s32 BossGanon_Player_SuperArmored(void) {
+    BossGanon* this = sPlayerGanondorf;
+
+    return (this != NULL) && (GdfTune("ganondorf.super_armor", 1.0f) != 0.0f) &&
+           ((this->actionFunc == BossGanon_Player_ChargeLightBall) || (this->actionFunc == BossGanon_Player_Throw) ||
+            (this->actionFunc == BossGanon_Player_TridentSpin));
+}
+
 
 static ColliderQuadInit sPlayerSwordQuadInit = {
     {
@@ -3985,6 +5967,128 @@ static void BossGanon_Player_BlendArm(BossGanon* this, s32 firstLimb, const Vec3
     }
 }
 
+static f32 BossGanon_Player_SmoothStep(f32 t) {
+    t = CLAMP(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// The right arm at `frame` of the current attack: blends between its keyframes
+static void BossGanon_Player_ApplyAttackArm(BossGanon* this, f32 frame) {
+    const GdfSwordAttack* atk = &sGdfSwordAttacks[this->playerSwordAttack];
+    Vec3s from[3];
+    Vec3s to[3];
+    Vec3s* joints = this->skelAnime.jointTable;
+    const GdfSwordKey* k0 = &atk->keys[0];
+    const GdfSwordKey* k1 = NULL;
+    f32 t;
+    s32 i;
+
+    for (i = 1; i < ARRAY_COUNT(atk->keys); i++) {
+        if ((atk->keys[i].frame == 0) && (atk->keys[i].pose == 0) && (i > 1)) {
+            break; // unused
+        }
+        if (atk->keys[i].frame > frame) {
+            k1 = &atk->keys[i];
+            break;
+        }
+        k0 = &atk->keys[i];
+    }
+
+    // The pose of a key; "from" is the arm when the attack started, "end" lets the animation take over
+    for (i = 0; i < 3; i++) {
+        from[i] = (k0->pose >= 0) ? sGdfSwordPoses[k0->pose][i]
+                                  : ((k0->pose == GDF_KEY_FROM) ? this->playerArmFrom[i] : joints[1 + GDF_RIGHT_ARM_LIMB + i]);
+    }
+    if (k1 == NULL) {
+        for (i = 0; i < 3; i++) {
+            joints[1 + GDF_RIGHT_ARM_LIMB + i] = from[i];
+        }
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        to[i] = (k1->pose >= 0) ? sGdfSwordPoses[k1->pose][i] : joints[1 + GDF_RIGHT_ARM_LIMB + i];
+    }
+    t = BossGanon_Player_SmoothStep((frame - k0->frame) / (f32)(k1->frame - k0->frame));
+    for (i = 0; i < 3; i++) {
+        BossGanon_Player_SlerpRot(&from[i], &to[i], t, &joints[1 + GDF_RIGHT_ARM_LIMB + i]);
+    }
+}
+
+// Left arm holds the sheath still. The right arm swings with the walk; with the blade out it rests the blade lowered
+// when standing, and swings between two poses that keep the blade pointing forward and down when walking.
+static void BossGanon_Player_ApplyStanceArms(BossGanon* this) {
+    Vec3s swing[3];
+    Vec3s pose[3];
+    f32 phase;
+    s32 i;
+
+    // Phantom Ganon has no sheath: his left arm stays free. Nor does a trident: drawn (in his right hand), his left arm
+    // swings free as he walks; put away, it's carried in his left fist (that arm held still)
+    Math_ApproachF(&this->playerSheathArmWeight,
+                   ((sPlayerSwordState != GDF_SWORD_OFF) && !BossGanon_Player_IsPhantom() &&
+                    !(BossGanon_Player_HasTrident() && (sPlayerSwordState == GDF_SWORD_DRAWN)))
+                       ? 1.0f
+                       : 0.0f,
+                   1.0f, 0.2f);
+    BossGanon_Player_BlendArm(this, GDF_LEFT_ARM_LIMB, sGdfSwordPoses[GDF_POSE_SHEATH_HOLD],
+                              this->playerSheathArmWeight);
+
+    Math_ApproachF(&this->playerSwordArmWeight, (sPlayerSwordState == GDF_SWORD_DRAWN) ? 1.0f : 0.0f, 1.0f, 0.2f);
+    // In time with the walk: the fist is furthest back at frame 0 and furthest forward at frame 15
+    phase = 0.5f - (0.5f * Math_CosS((s16)(this->playerWalkFrame * (0x10000 / GDF_WALK_CYCLE_FRAMES))));
+    for (i = 0; i < 3; i++) {
+        Vec3s back = sGdfSwordPoses[GDF_POSE_SWING_BACK][i];
+        Vec3s fwd = sGdfSwordPoses[GDF_POSE_SWING_FWD][i];
+        Vec3s rest = sGdfSwordPoses[GDF_POSE_REST][i];
+
+        BossGanon_Player_SlerpRot(&back, &fwd, phase, &swing[i]);
+        // The trident stance (Volga's hold): his arm drawn back behind his hip
+        if (BossGanon_Player_HasTrident() && (sPlayerSwordState == GDF_SWORD_DRAWN)) {
+            Vec3s held;
+
+            BossGanon_Player_SlerpRot(&rest, &back, GdfTune("trident.arm_back", 0.7f), &held);
+            rest = held;
+        }
+        // A trident is held still at his side while he walks (a swinging arm put the shaft through his legs)
+        BossGanon_Player_SlerpRot(&rest, &swing[i], BossGanon_Player_HasTrident() ? 0.0f : this->playerWalkWeight,
+                                  &pose[i]);
+    }
+    BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, pose, this->playerSwordArmWeight);
+
+    // Guard: the blade up in front of him
+    Math_ApproachF(&this->playerGuardWeight, this->playerSwordGuard ? 1.0f : 0.0f, 1.0f, 0.25f);
+    if (BossGanon_Player_HasTrident() && (sPlayerSwordState == GDF_SWORD_DRAWN) &&
+        (GdfTune("trident.cape_guard", 1.0f) != 0.0f)) {
+        // With the trident: the trident kept back in his right hand, and his left arm raising his cape up in front of
+        // him, as his own cape guard does (its left arm, from the end of the game's block animation)
+        static Vec3s sCapeArm[3];
+        static s32 sCapeArmFrame = -1;
+        s32 frame = (s32)GdfTune("trident.cape_guard_frame", Animation_GetLastFrame(&gGanondorfBlockAnim));
+
+        if (frame != sCapeArmFrame) {
+            Vec3s table[64];
+
+            SkelAnime_GetFrameData(&gGanondorfBlockAnim, frame, CLAMP(this->skelAnime.limbCount, 1, 63), table);
+            for (s32 i = 0; i < 3; i++) {
+                sCapeArm[i] = table[1 + GDF_LEFT_ARM_LIMB + i];
+            }
+            sCapeArmFrame = frame;
+        }
+        BossGanon_Player_BlendArm(this, GDF_LEFT_ARM_LIMB, sCapeArm, this->playerGuardWeight);
+        if (this->playerGuardWeight > 0.3f) {
+            // ...and the cape wrapped round in front of him as his cape guard has it (the trident stance's wind
+            // drops while he guards: it kept the cape streaming out behind him)
+            sCape->attachLeftArmTimer = MAX(sCape->attachLeftArmTimer, 2.0f);
+            sCape->backPush = -9.0f;
+            sCape->backSwayMagnitude = 0.25f;
+            sCape->sideSwayMagnitude = -2.0f;
+            sCape->minDist = 13.0f;
+        }
+    } else {
+        BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, sGdfSwordPoses[GDF_POSE_GUARD], this->playerGuardWeight);
+    }
+}
+
 // The right arm at `frame` of the current attack: blends between its keyframes
 
 // Left arm holds the sheath still. The right arm swings with the walk; with the blade out it rests the blade lowered
@@ -4102,23 +6206,65 @@ static void BossGanon_Player_TwistLean(BossGanon* this, f32 twist, f32 lean) {
 }
 
 // Body pose of the current attack at `frame`: twist, lean and the lunge
+static void BossGanon_Player_ApplyAttackBody(BossGanon* this, f32 frame) {
+    const GdfSwordBodyKey* keys = sGdfSwordBody[this->playerSwordAttack];
+    const GdfSwordBodyKey* k0 = &keys[0];
+    const GdfSwordBodyKey* k1 = NULL;
+    f32 t;
+    f32 twist;
+    f32 lean;
+    f32 lunge;
+    f32 savedFrame;
+    f32 savedWeight;
+    f32 savedStride;
+    s32 i;
 
-// ---- Jumping ------------------------------------------------------------------------------------
-//
-// Like Link's jumps (Link still does the jumping): a leap with both knees pulled up, but with Ganondorf's flair: arms
-// spread wide (with the blade out, raised overhead), and after a big drop a heavy landing on one knee from his boss
-// fight that shakes the ground, then he rises.
+    if (k0->frame < 0) {
+        return;
+    }
+    for (i = 1; i < 6; i++) {
+        if (keys[i].frame < 0) {
+            break;
+        }
+        if (keys[i].frame > frame) {
+            k1 = &keys[i];
+            break;
+        }
+        k0 = &keys[i];
+    }
+    if (k1 == NULL) {
+        twist = k0->twist;
+        lean = k0->lean;
+        lunge = k0->lunge / 100.0f;
+    } else {
+        t = BossGanon_Player_SmoothStep((frame - k0->frame) / (f32)(k1->frame - k0->frame));
+        twist = k0->twist + (k1->twist - k0->twist) * t;
+        lean = k0->lean + (k1->lean - k0->lean) * t;
+        lunge = (k0->lunge + (k1->lunge - k0->lunge) * t) / 100.0f;
+    }
 
-// clang-format off
-static const Vec3s sGdfJumpArmPoses[2][3] = {
-    { { -30128, -32436, 27559 }, { 310, 6473, -7851 }, { 2331, 1984, -1421 } }, // right, spread
-    { { -2258, 4986, -2650 }, { 1116, -5525, -6703 }, { -724, -575, -1517 } },  // left, spread
-};
-// clang-format on
+    // Lunge: his legs in the walk's stride with the right foot forward (only on the ground)
+    if (this->playerGrounded && (lunge > this->playerWalkWeight)) {
+        savedFrame = this->playerWalkFrame;
+        savedWeight = this->playerWalkWeight;
+        savedStride = this->playerWalkStride;
+        this->playerWalkFrame = GDF_LUNGE_FRAME;
+        this->playerWalkWeight = lunge;
+        this->playerWalkStride = 1.2f;
+        BossGanon_Player_ApplyWalk(this);
+        this->playerWalkFrame = savedFrame;
+        this->playerWalkWeight = savedWeight;
+        this->playerWalkStride = savedStride;
+    }
 
-#define GDF_JUMP_LEFT_KNEE_FRAME 5 // walk frames with that knee highest
+    BossGanon_Player_TwistLean(this, twist, lean);
+}
+
+#define GDF_JUMP_LEFT_KNEE_FRAME 5   // walk frames with that knee highest
 #define GDF_JUMP_RIGHT_KNEE_FRAME 20
-#define GDF_BIG_LANDING_HEIGHT 100.0f
+// (any landing from this high: a soft one, a knee dip; a heavy one, on one knee, from "land.big_height")
+#define GDF_BIG_LANDING_HEIGHT GdfTune("land.soft_height", 60.0f)
+static u8 sGdfLandSoft = false;
 
 static s32 BossGanon_Player_IsJumping(PlayState* play) {
     Player* player = GET_PLAYER(play);
@@ -4163,7 +6309,6 @@ static void BossGanon_Player_ApplyJump(BossGanon* this, PlayState* play) {
 // bone directions, the pelvis and chest as the source's own, the head as its head bone's turn, the backs of his hands
 // from its knuckles). Its root keeps both feet where they landed (the height: his ground offset keeps them down) until
 // he gets up; from there it hands back to his idle stance.
-// clang-format off
 static const Vec3s sGdfClipLand[47][13] = {
     { { -96, -5068, 29569 }, { 4112, -23677, -17958 }, { -24293, -4238, 17084 }, { 14943, -24610, -8429 }, { 23054, -19144, 1409 }, { 13259, -14606, 22603 }, { -25144, -11236, -11897 }, { -25170, -13121, 9710 }, { -11227, 5001, -13936 }, { 11402, -2180, 16961 }, { 12810, -3880, 15284 }, { -350, -29947, 1747 }, { -1053, -29980, -279 } },
     { { 1569, -1564, 29918 }, { 1090, -25459, -15832 }, { -23640, -3020, 18222 }, { 13869, -25300, -8219 }, { 20126, -21608, 5295 }, { 5984, -14741, 25434 }, { -24995, -15564, -5746 }, { -18086, -15144, 18536 }, { -11226, 7455, -13469 }, { 11935, -5071, 17378 }, { 13815, -4646, 14704 }, { -1247, -29966, 683 }, { -1096, -29979, -290 } },
@@ -4213,63 +6358,837 @@ static const Vec3s sGdfClipLand[47][13] = {
     { { -7555, -21954, 18999 }, { 5100, -29391, -3183 }, { -10501, -28020, 2142 }, { 9006, -23182, -16777 }, { 14350, -25422, -6914 }, { 8547, -18227, 22243 }, { -12009, -18407, -20419 }, { -17008, -24109, 5429 }, { -10283, 4593, -14131 }, { 14632, -3336, 16880 }, { 17529, -8518, 13923 }, { -18719, -22774, -5565 }, { 28039, -10616, -1040 } },
     { { -7850, -22042, 18776 }, { 5954, -29195, -3494 }, { -10315, -28164, 621 }, { 9400, -23712, -15792 }, { 13475, -25975, -6614 }, { 8619, -18901, 21644 }, { -11725, -19470, -19582 }, { -17616, -24172, 2325 }, { -9868, 4093, -14244 }, { 14287, -2928, 16728 }, { 17251, -8113, 13926 }, { -19198, -22672, -4174 }, { 27967, -10752, 1502 } },
 };
-// clang-format on
-// clang-format off
 static const Vec3s sGdfClipLandRoot[47] = {
-    { 0, 0, 0 },       { 78, 0, 112 },    { 91, 0, 288 },    { 68, 0, 501 },    { 46, 0, 711 },    { 56, 0, 895 },
-    { 51, 0, 1048 },   { 10, 0, 1170 },   { -51, 0, 1281 },  { -102, 0, 1393 }, { -136, 0, 1499 }, { -158, 0, 1591 },
+    { 0, 0, 0 }, { 78, 0, 112 }, { 91, 0, 288 }, { 68, 0, 501 }, { 46, 0, 711 }, { 56, 0, 895 },
+    { 51, 0, 1048 }, { 10, 0, 1170 }, { -51, 0, 1281 }, { -102, 0, 1393 }, { -136, 0, 1499 }, { -158, 0, 1591 },
     { -177, 0, 1673 }, { -195, 0, 1748 }, { -208, 0, 1810 }, { -216, 0, 1856 }, { -222, 0, 1897 }, { -228, 0, 1919 },
     { -229, 0, 1915 }, { -228, 0, 1889 }, { -225, 0, 1844 }, { -220, 0, 1781 }, { -210, 0, 1694 }, { -191, 0, 1597 },
-    { -163, 0, 1491 }, { -128, 0, 1376 }, { -87, 0, 1260 },  { -39, 0, 1155 },  { 15, 0, 1059 },   { 69, 0, 975 },
-    { 111, 0, 905 },   { 140, 0, 845 },   { 158, 0, 793 },   { 167, 0, 752 },   { 172, 0, 719 },   { 180, 0, 691 },
-    { 184, 0, 660 },   { 182, 0, 625 },   { 170, 0, 585 },   { 141, 0, 569 },   { 141, 0, 569 },   { 141, 0, 569 },
-    { 141, 0, 569 },   { 141, 0, 569 },   { 141, 0, 569 },   { 141, 0, 569 },   { 141, 0, 569 },
+    { -163, 0, 1491 }, { -128, 0, 1376 }, { -87, 0, 1260 }, { -39, 0, 1155 }, { 15, 0, 1059 }, { 69, 0, 975 },
+    { 111, 0, 905 }, { 140, 0, 845 }, { 158, 0, 793 }, { 167, 0, 752 }, { 172, 0, 719 }, { 180, 0, 691 },
+    { 184, 0, 660 }, { 182, 0, 625 }, { 170, 0, 585 }, { 141, 0, 569 }, { 141, 0, 569 }, { 141, 0, 569 },
+    { 141, 0, 569 }, { 141, 0, 569 }, { 141, 0, 569 }, { 141, 0, 569 }, { 141, 0, 569 },
 };
-// clang-format on
-#define GDF_LAND_RATE 1.25f      // source frames a game frame (its own pace is 1.5: a little heavier)
+#define GDF_LAND_RATE 1.25f     // source frames a game frame (its own pace is 1.5: a little heavier)
 #define GDF_LAND_FADE_FROM 36.0f // (its frame 40: he's half up) to the end, back into his stance
 
 void BossGanon_Player_SetupLand(BossGanon* this, PlayState* play, f32 height) {
-    // Play as Ganondorf (2S2H): not ported yet
+    Vec3f pos = this->actor.world.pos;
+
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -2.0f);
+    this->fwork[GDF_FWORK_1] = 0.0f;
+    this->actionFunc = BossGanon_Player_Land;
+    this->unk_1C2 = 0;
+    this->playerAirWeight = 0.0f;
+    this->playerWalkWeight = 0.0f;
+
+    pos.y = this->playerFloorY;
+    // A short drop: a soft landing, his knees giving a little and straightening again, no shake and no yell
+    sGdfLandSoft = (height < GdfTune("land.big_height", 260.0f));
+    if (sGdfLandSoft) {
+        Actor_SpawnFloorDustRing(play, &this->actor, &pos, 25.0f, 6, 3.0f, 200, 15, true);
+        return;
+    }
+    Actor_RequestQuakeAndRumble(&this->actor, play, (height > 400.0f) ? 5 : 3, 12);
+    Actor_SpawnFloorDustRing(play, &this->actor, &pos, 40.0f, 10, 6.0f, 400, 25, true);
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_HIT_GND);
 }
 
 // Down into a deep crouch, a moment, then he rises
 void BossGanon_Player_Land(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    f32 last = ARRAY_COUNT(sGdfClipLand) - 1;
+    f32 f = this->fwork[GDF_FWORK_1];
+    f32 w = 1.0f - CLAMP((f - GDF_LAND_FADE_FROM) / (last - GDF_LAND_FADE_FROM), 0.0f, 1.0f);
+
+    if (sGdfLandSoft) {
+        // The soft landing: the start of the same landing (its knees bending), part way in and straight out again,
+        // over "land.soft_frames" frames, as deep as "land.soft_depth"
+        f32 end = MAX(GdfTune("land.soft_frames", 10.0f), 2.0f);
+        f32 t = CLAMP(f / end, 0.0f, 1.0f);
+        f32 dip = GdfTune("land.soft_depth", 0.45f) * sinf(M_PI * t);
+
+        SkelAnime_Update(&this->skelAnime);
+        BossGanon_Player_ApplyClip(this, sGdfClipLand, ARRAY_COUNT(sGdfClipLand), 6.0f * sinf(M_PI * t), false, dip,
+                                   1.0f);
+        BossGanon_Player_ApplyClipRoot(this, sGdfClipLandRoot, ARRAY_COUNT(sGdfClipLandRoot), 6.0f * sinf(M_PI * t),
+                                       dip);
+        this->fwork[GDF_FWORK_1] = f + 1.0f;
+        if (f >= end) {
+            BossGanon_Player_SetupFloat(this, play);
+        }
+        return;
+    }
+
+    SkelAnime_Update(&this->skelAnime);
+    BossGanon_Player_ApplyClip(this, sGdfClipLand, ARRAY_COUNT(sGdfClipLand), f, false, w, 1.0f);
+    BossGanon_Player_ApplyClipRoot(this, sGdfClipLandRoot, ARRAY_COUNT(sGdfClipLandRoot), f, w);
+
+    if ((sPlayerSwordState != GDF_SWORD_OFF) && !BossGanon_Player_IsPhantom()) {
+        BossGanon_Player_BlendArm(this, GDF_LEFT_ARM_LIMB, sGdfSwordPoses[GDF_POSE_SHEATH_HOLD], 1.0f);
+    }
+    // His cape thrown back over his back and down to the ground behind him while he's crouched (hanging straight
+    // down, it fell through his bent back and legs): pushed back and kept clear of him, easing back as he rises
+    {
+        f32 c = w;
+
+        sCape->backPush = -2.0f - 5.0f * c;
+        sCape->backSwayMagnitude = 0.2f;
+        sCape->sideSwayMagnitude = -1.0f;
+        sCape->minDist = 26.0f * c;
+    }
+
+    this->fwork[GDF_FWORK_1] = f + GDF_LAND_RATE;
+    if (f >= last) {
+        BossGanon_Player_SetupFloat(this, play);
+        sGdfFastGroundTimer = 16; // through the blend into his idle
+    }
 }
 
 // ---- Stance and attacks ------------------------------------------------------------------------
 
+s32 BossGanon_Player_IsSwordGuarding(BossGanon* this) {
+    return GDF_IS_PLAYER(this) && !this->playerHidden && (this->actionFunc == BossGanon_Player_SwordIdle) &&
+           this->playerSwordGuard && (this->playerGuardWeight > 0.5f);
+}
+
+static void BossGanon_Player_SetSwordBody(BossGanon* this, PlayState* play) {
+    if (this->playerGrounded) {
+        BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+        Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -8.0f);
+    } else {
+        BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME1);
+        Animation_MorphToLoop(&this->skelAnime, &gGanondorfFloatAnim, -8.0f);
+    }
+    this->playerStandAnim = this->playerGrounded;
+}
+
 void BossGanon_Player_SetupSwordIdle(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    BossGanon_Player_SetSwordBody(this, play);
+    this->actionFunc = BossGanon_Player_SwordIdle;
+    this->playerSwordAttack = GDF_SWORD_ATK_NONE;
+    this->playerSwordQueued = false;
+    this->playerSpinYaw = 0;
+    this->playerBtnHeld = 0;
+    this->useOpenHand = false;
+}
+
+static void BossGanon_Player_SetupSwordAttack(BossGanon* this, PlayState* play, u8 attack) {
+    s32 i;
+
+    // Invasion mode: his attacks cost magic (a swing 3, a big one 8)
+    if ((attack >= GDF_SWORD_ATK_COMBO1) &&
+        !GdfInvasion_PayAttack(((attack == GDF_SWORD_ATK_SPIN) || (attack == GDF_SWORD_ATK_SLAM) ||
+                                (attack == GDF_SWORD_ATK_WAVE) || (attack == GDF_SWORD_ATK_WARLOCK))
+                                   ? 8
+                                   : 3)) {
+        return;
+    }
+
+    for (i = 0; i < 3; i++) {
+        this->playerArmFrom[i] = this->skelAnime.jointTable[1 + GDF_RIGHT_ARM_LIMB + i];
+    }
+    this->playerSwordAttack = attack;
+    this->playerSwordTimer = 0;
+    this->playerSwordQueued = false;
+    this->playerSwordGuard = false;
+    this->playerGuardWeight = 0.0f;
+    this->playerSwordArmWeight = 0.0f;
+    this->actionFunc = BossGanon_Player_SwordAttack;
+
+    // Attacks go the way he faces; the dark wave and the slam turn to what he's aiming at
+    this->actor.yawTowardsPlayer = this->actor.shape.rot.y;
+    if ((attack == GDF_SWORD_ATK_WAVE) || (attack == GDF_SWORD_ATK_SLAM)) {
+        BossGanon_Player_UpdateAim(this, play);
+    }
+    if (attack == GDF_SWORD_ATK_SPIN) {
+        this->playerDashYaw = this->actor.shape.rot.y;
+        this->playerSpinYaw = 0;
+    }
+    if (attack == GDF_SWORD_ATK_DRAW) {
+        Audio_PlayActorSound2(&this->actor, NA_SE_IT_SWORD_PICKOUT_GANON);
+    }
+}
+
+static void BossGanon_Player_SetupSwordDash(BossGanon* this, PlayState* play, s16 yaw) {
+    Player* player = GET_PLAYER(play);
+
+    this->playerDashYaw = yaw;
+    this->playerDashSpeed = 26.0f;
+    this->playerDashTimer = 0;
+    this->playerSwordGuard = false;
+    this->actor.yawTowardsPlayer = yaw;
+    this->actionFunc = BossGanon_Player_SwordDash;
+    // A moment where nothing can hurt him
+    if (player->invincibilityTimer == 0) {
+        player->invincibilityTimer = -8;
+    }
+    // (the whoosh, NA_SE_EN_FANTOM_FLOAT, is a looping sound: it's asked for each frame of the dash, below, and
+    // stops by itself once it isn't. Started once here it looped on and on after the dash and its thrust.)
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_AT_RETURN);
 }
 
 // Stick direction in the world (camera-relative), or -1 when the stick is neutral
+static s32 BossGanon_Player_StickYaw(PlayState* play) {
+    Input* input = &play->state.input[0];
+    f32 magnitude;
+    s16 angle;
+
+    func_80077D10(&magnitude, &angle, input);
+    if (magnitude < 30.0f) {
+        return -1;
+    }
+    return (u16)(Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + angle);
+}
 
 // D-Pad Left with the sword out or away, from his normal moveset
 static s32 BossGanon_Player_TryToggleSword(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-    return 0;
+    Input* input = &play->state.input[0];
+
+    if (!CVarGetInteger(CVAR_PLAY_AS_GDF("SwordStance"), 1) || !CHECK_BTN_ALL(input->press.button, BTN_DLEFT)) {
+        return false;
+    }
+    // D-Pad Left cycles (as in Invasion games, and outside them too): once the insta-kill dark aura (B, held, unleashes it), twice the trident
+    // stance, a third time back to normal (from the stance, in BossGanon_Player_SwordIdle)
+    if (!sPlayerDarkAuraMode && (sPlayerSwordState == GDF_SWORD_OFF)) {
+        sPlayerDarkAuraMode = true;
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_LAUGH);
+        BossGanonEff_SpawnShock(play, 700.0f, GDF_SHOCK_PLAYER_PURPLE);
+        BossGanonEff_SpawnShock(play, 700.0f, GDF_SHOCK_PLAYER_PURPLE);
+        return true;
+    }
+    sPlayerDarkAuraMode = false;
+    if ((sPlayerSwordState == GDF_SWORD_OFF) && BossGanon_Player_HasTrident() && this->playerGrounded) {
+        BossGanon_Player_SetupSummonTrident(this, play); // raised overhead, it bursts into his hand
+        return true;
+    }
+    // In the air there's no summoning it overhead: it's simply in his hand, ready (as putting it away up there simply
+    // makes it vanish). Before, it went to the sword's 'sheathed' state, and he carried it in his left fist.
+    if ((sPlayerSwordState == GDF_SWORD_OFF) && BossGanon_Player_HasTrident()) {
+        sPlayerSwordState = GDF_SWORD_DRAWN;
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
+        BossGanon_Player_SetupSwordIdle(this, play);
+        return true;
+    }
+    if (sPlayerSwordState == GDF_SWORD_OFF) {
+        sPlayerSwordState = GDF_SWORD_SHEATHED;
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
+        BossGanon_Player_SetupSwordIdle(this, play);
+        return true;
+    }
+    return false;
 }
 
 void BossGanon_Player_SwordIdle(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    Input* input = &play->state.input[0];
+    s32 stickYaw;
+
+    if (this->playerStandAnim != this->playerGrounded) {
+        BossGanon_Player_SetSwordBody(this, play);
+    }
+
+    sCape->backPush = -2.0f;
+    sCape->backSwayMagnitude = 0.25f;
+    sCape->sideSwayMagnitude = -1.0f;
+    sCape->minDist = 0.0f;
+
+    SkelAnime_Update(&this->skelAnime);
+    if (this->playerGrounded) {
+        BossGanon_Player_UpdateWalk(this, play);
+    } else {
+        this->playerWalkWeight = 0.0f;
+        this->legSwayEnabled = true;
+    }
+
+    this->playerSwordGuard = (sPlayerSwordState == GDF_SWORD_DRAWN) && CHECK_BTN_ALL(input->cur.button, BTN_R) &&
+                             (BossGanon_Player_StickYaw(play) < 0) && BossGanon_Player_CanStartAttack(this, play);
+    if (sGdfFists) {
+        BossGanon_Player_ApplyFistStance(this);
+    } else {
+        BossGanon_Player_ApplyStanceArms(this);
+        BossGanon_Player_ApplyTridentRun(this);
+    }
+    BossGanon_Player_ApplyStrafeLean(this);
+    BossGanon_Player_ApplyJump(this, play);
+
+    if (!BossGanon_Player_CanStartAttack(this, play)) {
+        return;
+    }
+    // Invasion mode: C-buttons with a Dark Art on them cast it (but with the trident in hand, C-Right spins it:
+    // the fireball ring needs it)
+    if (!(BossGanon_Player_HasTrident() && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_CRIGHT)) &&
+        GdfInvasion_HandleCButtons(play)) {
+        return;
+    }
+    // In the air with the trident: C-Left calls down Phantom Ganon's lightning
+    if (BossGanon_Player_TrySpearStorm(this, play)) {
+        return;
+    }
+
+    // Phantom Ganon: B slashes (B, B, then a stab), stick + R and B a lunging stab, R + B or C-Left a ball of light.
+    // No Big Magic and no sword skills. D-Pad Left still toggles the dark aura (so no boss can leave him stuck).
+    if (BossGanon_Player_IsPhantom()) {
+        u8 useCButtons = !PlayAsGanondorf_KeepItems();
+
+        if (GanondorfSongs_IsOcarinaOut()) {
+            return;
+        }
+        if (CHECK_BTN_ALL(input->press.button, BTN_DLEFT)) {
+            sPlayerDarkAuraMode = !sPlayerDarkAuraMode;
+            Audio_PlayActorSound2(&this->actor, NA_SE_EN_FANTOM_SPARK);
+            if (sPlayerDarkAuraMode) {
+                Audio_PlayActorSound2(&this->actor, NA_SE_EN_FANTOM_LAUGH);
+                BossGanonEff_SpawnShock(play, 700.0f, GDF_SHOCK_PLAYER_PURPLE);
+            }
+            return;
+        }
+        stickYaw = BossGanon_Player_StickYaw(play);
+        if (CHECK_BTN_ALL(input->press.button, BTN_R) && (stickYaw >= 0)) {
+            BossGanon_Player_SetupSwordDash(this, play, (s16)stickYaw);
+            return;
+        }
+        if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
+            if (sPlayerDarkAuraMode) {
+                BossGanon_Player_SetupDarkAura(this, play);
+            } else if (CHECK_BTN_ALL(input->cur.button, BTN_R)) {
+                BossGanon_Player_StartAttack(this, BTN_B);
+                BossGanon_Player_SetupChargeLightBall(this, play);
+            } else {
+                BossGanon_Player_SetupSwordAttack(this, play, GDF_SWORD_ATK_COMBO1);
+            }
+        } else if (useCButtons && CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
+            BossGanon_Player_StartAttack(this, BTN_CLEFT);
+            BossGanon_Player_SetupChargeLightBall(this, play);
+        } else if (CHECK_BTN_ALL(input->press.button, BTN_DUP)) {
+            BossGanon_Player_SetupLaugh(this, play);
+        }
+        return;
+    }
+
+    // D-Pad Left, the third press of the cycle: back to normal. On the ground the trident comes apart in his raised
+    // hand; in the air it's simply gone
+    if (CHECK_BTN_ALL(input->press.button, BTN_DLEFT)) {
+        sPlayerDarkAuraMode = false;
+        if (!sGdfFists) {
+            // On to the fists (the trident comes apart in his raised hand first, on the ground)
+            if ((sPlayerSwordState == GDF_SWORD_DRAWN) && BossGanon_Player_HasTrident() && this->playerGrounded) {
+                sGdfFistsPending = true;
+                BossGanon_Player_SetupUnsummonTrident(this, play);
+                return;
+            }
+            BossGanon_Player_EnterFists(this, play);
+            return;
+        }
+        // Fists down: normal again
+        sGdfFists = false;
+        sPlayerSwordState = GDF_SWORD_OFF;
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
+        BossGanon_Player_SetupFloat(this, play);
+        return;
+    }
+
+    // Stick + R: dash
+    stickYaw = BossGanon_Player_StickYaw(play);
+    if (CHECK_BTN_ALL(input->press.button, BTN_R) && (stickYaw >= 0)) {
+        BossGanon_Player_SetupSwordDash(this, play, (s16)stickYaw);
+        return;
+    }
+
+    // The fists: B the combo (jab and cross, hook, uppercut), R + B the Warlock Punch
+    if (sGdfFists) {
+        if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
+            BossGanon_Player_SetupSwordAttack(this, play,
+                                              CHECK_BTN_ALL(input->cur.button, BTN_R) ? GDF_SWORD_ATK_WARLOCK
+                                                                                      : GDF_SWORD_ATK_FIST1);
+        }
+        return;
+    }
+
+    if (sPlayerSwordState == GDF_SWORD_SHEATHED) {
+        if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
+            BossGanon_Player_SetupSwordAttack(this, play, GDF_SWORD_ATK_DRAW);
+        }
+        return;
+    }
+
+    if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
+        BossGanon_Player_SetupSwordAttack(this, play, GDF_SWORD_ATK_COMBO1);
+    } else if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
+        BossGanon_Player_SetupSwordAttack(this, play, GDF_SWORD_ATK_SPIN);
+    } else if (CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
+        BossGanon_Player_SetupSwordAttack(this, play, GDF_SWORD_ATK_SLAM);
+    } else if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
+        if (BossGanon_Player_HasTrident()) {
+            BossGanon_Player_SetupTridentSpin(this, play); // spun overhead, thrown on release
+        } else {
+            BossGanon_Player_SetupSwordAttack(this, play, GDF_SWORD_ATK_WAVE);
+        }
+    } else if (CHECK_BTN_ALL(input->press.button, BTN_DUP)) {
+        BossGanon_Player_SetupLaugh(this, play);
+    } else if (CHECK_BTN_ALL(input->press.button, BTN_DDOWN)) {
+        BossGanon_Player_TryGrab(this, play); // by the throat
+    }
 }
 
 // The ground slam: a quake, dust and a shockwave that hits everything around the impact
+static void BossGanon_Player_SwordImpact(BossGanon* this, PlayState* play, f32 radius) {
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    Vec3f pos = this->playerBladeTip;
+
+    pos.y = this->playerFloorY + 2.0f;
+    Actor_RequestQuakeAndRumble(&this->actor, play, 6, 20);
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_HIT_GND_IMP);
+    Audio_PlayActorSound2(&this->actor, NA_SE_IT_HAMMER_HIT);
+    EffectSsBlast_SpawnWhiteShockwave(play, &pos, &zero, &zero);
+    Actor_SpawnFloorDustRing(play, &this->actor, &pos, radius * 0.4f, 16, 8.0f, 700, 30, true);
+
+    this->collider.dim.radius = (s16)radius;
+    this->collider.dim.height = 80;
+    this->collider.dim.yShift = 0;
+    this->collider.dim.pos.x = (s16)pos.x;
+    this->collider.dim.pos.y = (s16)(pos.y - 20.0f);
+    this->collider.dim.pos.z = (s16)pos.z;
+    BossGanon_Player_SetAT(this, play);
+}
+
+static void BossGanon_Player_GrabSlam(PlayState* play, Actor* actor, Actor* from);
+Actor* BossGanon_Player_GetGrabbedActor(void);
+static u8 sGdfPunchLaunched = false; // this punch has sent someone flying
+
+// The fists send people flying (unhurt), several at once: each one a ragdoll of their own (GanondorfRagdoll.c slots
+// 1 and up; the throat grab's throw is slot 0), launched the way he punched, picking themselves up where they land
+#define GDF_LAUNCH_MAX (GDF_RAGDOLL_SLOTS - 1)
+#define GDF_LAUNCH_DOWN_FRAMES 30
+typedef struct {
+    Actor* actor;
+    u8 state; // 0 free, 1 flying, 2 lying there
+    u8 landed;
+    s16 timer;
+    s16 scene; // (a scene change lets them go: a new actor could sit at the same address)
+} GdfLaunch;
+static GdfLaunch sGdfLaunch[GDF_LAUNCH_MAX];
+
+static s32 BossGanon_Player_IsLaunched(Actor* actor) {
+    s32 i;
+
+    for (i = 0; i < GDF_LAUNCH_MAX; i++) {
+        if ((sGdfLaunch[i].state != 0) && (sGdfLaunch[i].actor == actor)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Everyone within `reach` of his fist (at its height) goes flying, as many as there are free ragdolls
+static void BossGanon_Player_PunchLaunch(BossGanon* this, PlayState* play, f32 reach, f32 speed, f32 up) {
+    Vec3f fist = { (this->playerBladeBase.x + this->playerBladeTip.x) * 0.5f,
+                   (this->playerBladeBase.y + this->playerBladeTip.y) * 0.5f,
+                   (this->playerBladeBase.z + this->playerBladeTip.z) * 0.5f };
+    Actor* actor;
+    s32 slot;
+
+    if (!this->playerBladeValid || !CVarGetInteger(CVAR_ENHANCEMENT("PlayAsGanondorf.Ragdolls"), 1)) {
+        return;
+    }
+    for (actor = play->actorCtx.actorLists[ACTORCAT_NPC].first; actor != NULL; actor = actor->next) {
+        f32 top;
+        Vec3f vel;
+
+        if ((actor->update == NULL) || (actor->draw == NULL) || (actor->id == ACTOR_EN_HORSE) ||
+            (GdfInvasion_DummyClientId(actor) != 0) || BossGanon_Player_IsLaunched(actor) ||
+            (actor == BossGanon_Player_GetGrabbedActor())) {
+            continue;
+        }
+        top = MAX(actor->focus.pos.y, actor->world.pos.y + 20.0f);
+        if ((fist.y < actor->world.pos.y - 10.0f) || (fist.y > top + 25.0f) ||
+            (SQ(actor->world.pos.x - fist.x) + SQ(actor->world.pos.z - fist.z) > SQ(reach))) {
+            continue;
+        }
+        for (slot = 0; slot < GDF_LAUNCH_MAX; slot++) {
+            if (sGdfLaunch[slot].state == 0) {
+                break;
+            }
+        }
+        if (slot == GDF_LAUNCH_MAX) {
+            return; // (all of them still flying or lying there)
+        }
+        sGdfPunchLaunched = true;
+        sGdfLaunch[slot].actor = actor;
+        sGdfLaunch[slot].state = 1;
+        sGdfLaunch[slot].landed = false;
+        sGdfLaunch[slot].timer = 0;
+        sGdfLaunch[slot].scene = play->sceneId;
+        actor->freezeTimer = 2;
+        vel.x = Math_SinS(this->actor.shape.rot.y) * speed;
+        vel.z = Math_CosS(this->actor.shape.rot.y) * speed;
+        vel.y = up;
+        GdfRagdoll_BeginSlot(slot + 1, actor, &vel);
+        Audio_PlayActorSound2(actor, NA_SE_PL_BODY_HIT);
+        BossGanon_Player_Thump(actor);
+    }
+}
+
+// The punches' thump: Darunia's chest beat, a sound that loops until it stops being asked for (his dance asks for it
+// every frame). Played once it never stopped, so it's asked for a few frames and then let go.
+#define GDF_THUMP_FRAMES 6
+static Actor* sGdfThumpActor[2];
+static s8 sGdfThumpFrames[2];
+
+static void BossGanon_Player_Thump(Actor* actor) {
+    s32 k = (sGdfThumpFrames[0] > 0) && (sGdfThumpActor[0] != actor) ? 1 : 0;
+
+    sGdfThumpActor[k] = actor;
+    sGdfThumpFrames[k] = GDF_THUMP_FRAMES;
+}
+
+static void BossGanon_Player_UpdateThumps(void) {
+    for (s32 k = 0; k < 2; k++) {
+        if (sGdfThumpFrames[k] > 0) {
+            sGdfThumpFrames[k]--;
+            if ((sGdfThumpActor[k] != NULL) && (sGdfThumpActor[k]->update != NULL)) {
+                Audio_PlayActorSound2(sGdfThumpActor[k], NA_SE_EN_DARUNIA_HIT_BREAST - SFX_FLAG);
+            }
+        }
+    }
+}
+
+// Each frame: the ones flying tumble, slam into the ground, lie there a moment, then get up (their own update held
+// off meanwhile)
+static void BossGanon_Player_UpdateLaunched(BossGanon* this, PlayState* play) {
+    s32 i;
+
+    BossGanon_Player_UpdateThumps();
+
+    for (i = 0; i < GDF_LAUNCH_MAX; i++) {
+        GdfLaunch* l = &sGdfLaunch[i];
+        Actor* actor = l->actor;
+        Actor* a;
+        u8 alive = false;
+
+        if (l->state == 0) {
+            continue;
+        }
+        if (l->scene != play->sceneId) {
+            GdfRagdoll_CancelSlot(i + 1);
+            l->state = 0;
+            l->actor = NULL;
+            continue;
+        }
+        for (a = play->actorCtx.actorLists[ACTORCAT_NPC].first; a != NULL; a = a->next) {
+            if (a == actor) {
+                alive = actor->update != NULL;
+                break;
+            }
+        }
+        if (!alive || (GdfRagdoll_StateSlot(i + 1, actor) == 0)) {
+            // Gone, or no ragdoll could be made of them (or it's done): theirs again
+            if (alive) {
+                actor->freezeTimer = 0;
+            }
+            GdfRagdoll_CancelSlot(i + 1);
+            l->state = 0;
+            l->actor = NULL;
+            continue;
+        }
+        if (GdfRagdoll_StateSlot(i + 1, actor) == 3) {
+            continue; // getting up: blending back into their own animation, moving again
+        }
+        actor->freezeTimer = 2;
+        l->timer++;
+        if (GdfRagdoll_StateSlot(i + 1, actor) == 1) {
+            GdfRagdoll_StepSlot(play, i + 1); // (made when they're next drawn)
+            continue;
+        }
+        if (GdfRagdoll_StepSlot(play, i + 1)) {
+            GdfRagdoll_AnchorSlot(play, i + 1, &actor->world.pos);
+            BossGanon_Player_GrabSlam(play, actor, &this->actor);
+            l->landed = true;
+        }
+        GdfRagdoll_AnchorSlot(play, i + 1, &actor->world.pos);
+        actor->shape.rot.x = actor->world.rot.x = 0;
+        actor->shape.rot.z = actor->world.rot.z = 0;
+        actor->velocity.x = actor->velocity.y = actor->velocity.z = 0.0f;
+        actor->speed = 0.0f;
+        actor->prevPos = actor->world.pos;
+        actor->focus.pos = actor->world.pos;
+        if (l->state == 1) {
+            if (((l->timer > 20) && (GdfRagdoll_MaxSpeedSlot(i + 1) < 0.8f)) || (l->timer > 90)) {
+                if (!l->landed) {
+                    BossGanon_Player_GrabSlam(play, actor, &this->actor);
+                }
+                l->state = 2;
+                l->timer = 0;
+            }
+        } else if (l->timer >= GDF_LAUNCH_DOWN_FRAMES) {
+            // Up again, dusting themselves off
+            Actor_SpawnFloorDustRing(play, actor, &actor->world.pos, 20.0f, 6, 3.0f, 300, 15, false);
+            actor->freezeTimer = 0;
+            GdfRagdoll_GetUpSlot(i + 1);
+        }
+    }
+}
+
+static s8 sGdfPunchStop = 0;  // hit stop frames left
+static s8 sGdfPunchLast = -10; // the attack frame the last punch connected on
+
+static void BossGanon_Player_PunchImpact(BossGanon* this, PlayState* play) {
+    Vec3f pos = this->playerBladeTip;
+    u8 upper = (this->playerSwordAttack == GDF_SWORD_ATK_FIST3);
+
+    sGdfPunchStop = upper ? 5 : 3;
+    BossGanon_Player_Thump(&this->actor);
+    Audio_PlayActorSound2(&this->actor, NA_SE_PL_BODY_HIT);
+    if (upper) {
+        Audio_PlayActorSound2(&this->actor, NA_SE_IT_WALL_HIT_HARD);
+    }
+    // A small burst of the Warlock Punch's purple fire (no dust)
+    sGdfWarlockBurst = 1;
+    sGdfWarlockBurstPos = pos;
+    sGdfWarlockBurstYaw = this->actor.shape.rot.y;
+    sGdfWarlockBurstScale = upper ? 0.45f : 0.32f;
+    sGdfWarlockBurstFrames = 8;
+    Actor_RequestQuakeAndRumble(&this->actor, play, upper ? 4 : 2, upper ? 8 : 5);
+    Rumble_Request(0.0f, upper ? 200 : 140, upper ? 10 : 6, 40);
+}
 
 void BossGanon_Player_SwordAttack(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    const GdfSwordAttack* atk = &sGdfSwordAttacks[this->playerSwordAttack];
+    Input* input = &play->state.input[0];
+    s16 rotX;
+    s16 rotY;
+    s32 stickYaw;
+
+    SkelAnime_Update(&this->skelAnime);
+    Math_ApproachZeroF(&this->playerWalkWeight, 1.0f, 0.2f);
+    if (this->playerGrounded) {
+        BossGanon_Player_ApplyWalk(this);
+    }
+
+    // Left arm keeps the sheath, right arm follows the attack, and his whole body moves with it
+    Math_ApproachF(&this->playerSheathArmWeight, (BossGanon_Player_IsPhantom() || sGdfFists) ? 0.0f : 1.0f, 1.0f,
+                   0.2f);
+    if (sGdfFists) {
+        // Under each punch his guard: the punch eases out of it and back into it
+        BossGanon_Player_ApplyFistStance(this);
+        BossGanon_Player_ApplyFistAttack(this);
+    } else {
+        BossGanon_Player_ApplyAttackBody(this, this->playerSwordTimer);
+        BossGanon_Player_BlendArm(this, GDF_LEFT_ARM_LIMB, sGdfSwordPoses[GDF_POSE_SHEATH_HOLD],
+                                  this->playerSheathArmWeight);
+        BossGanon_Player_ApplyAttackArm(this, this->playerSwordTimer);
+        BossGanon_Player_ApplyTridentAttack(this);
+    }
+
+    sCape->backPush = -3.0f;
+    sCape->backSwayMagnitude = 1.0f;
+    sCape->sideSwayMagnitude = -2.0f;
+    sCape->minDist = 10.0f;
+
+    // The blade leaves the sheath / goes back in
+    if ((this->playerSwordAttack == GDF_SWORD_ATK_DRAW) && (this->playerSwordTimer == 6)) {
+        sPlayerSwordState = GDF_SWORD_DRAWN;
+    }
+    if ((this->playerSwordAttack == GDF_SWORD_ATK_SHEATHE) && (this->playerSwordTimer == 13)) {
+        sPlayerSwordState = GDF_SWORD_SHEATHED;
+        Audio_PlayActorSound2(&this->actor, NA_SE_IT_SWORD_PUTAWAY);
+    }
+    if ((this->playerSwordAttack == GDF_SWORD_ATK_DRAW) && (this->playerSwordTimer == 18)) {
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_LAUGH);
+    }
+
+    if (this->playerSwordTimer == atk->activeStart) {
+        Audio_PlayActorSound2(&this->actor, atk->swingSfx);
+        if (BossGanon_Player_IsPhantom() && (this->playerSwordAttack == GDF_SWORD_ATK_THRUST)) {
+            Audio_PlayActorSound2(&this->actor, NA_SE_EN_FANTOM_ATTACK);
+        } else if ((this->playerSwordAttack != GDF_SWORD_ATK_DRAW) &&
+                   (this->playerSwordAttack != GDF_SWORD_ATK_WARLOCK)) { // (it has its own cry)
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_AT_RETURN);
+        }
+    }
+
+    // The spin turns his whole body once around
+    // (with the trident, the clip turns his body itself)
+    if ((this->playerSwordAttack == GDF_SWORD_ATK_SPIN) && !BossGanon_Player_HasTrident()) {
+        if ((this->playerSwordTimer >= 3) && (this->playerSwordTimer < 16)) {
+            this->playerSpinYaw += 0x10000 / 13;
+        } else if (this->playerSwordTimer >= 16) {
+            this->playerSpinYaw = 0;
+        }
+    }
+
+    // The Warlock Punch's wind-up: dark fire gathering round his right fist, and his growl
+    if (this->playerSwordAttack == GDF_SWORD_ATK_WARLOCK) {
+        if (this->playerSwordTimer == 1) {
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_CHARGE_MASIC);
+        }
+        if ((this->playerSwordTimer >= 2) && (this->playerSwordTimer < atk->impactFrame) && this->playerBladeValid) {
+            Vec3f p = this->playerBladeTip;
+
+            p.x += Rand_CenteredFloat(14.0f);
+            p.y += Rand_CenteredFloat(14.0f);
+            p.z += Rand_CenteredFloat(14.0f);
+            BossGanonEff_SpawnDustDark(play, &p, 0.08f + 0.006f * this->playerSwordTimer, 0.7f);
+        }
+    }
+    if (this->playerSwordTimer == atk->impactFrame) {
+        if (this->playerSwordAttack == GDF_SWORD_ATK_WARLOCK) {
+            BossGanon_Player_WarlockImpact(this, play);
+        } else if (this->playerSwordAttack == GDF_SWORD_ATK_WAVE) {
+            // Dark energy flies off the blade towards whatever he's facing
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DARKWAVE);
+            BossGanon_Player_AimRot(&this->playerBladeTip, &this->playerAimPos, &rotX, &rotY);
+            Actor_SpawnAsChild(&play->actorCtx, &this->actor, play, ACTOR_BOSS_GANON, this->playerBladeTip.x,
+                               this->playerBladeTip.y, this->playerBladeTip.z, rotX, rotY, 0,
+                               GDF_PARAMS_PLAYER_LIGHT_BALL);
+        } else {
+            BossGanon_Player_SwordImpact(this, play, (this->playerSwordAttack == GDF_SWORD_ATK_SLAM) ? 260.0f : 150.0f);
+        }
+    }
+    // The slam's (and the Warlock Punch's) shockwave keeps hitting for a moment
+    if (((this->playerSwordAttack == GDF_SWORD_ATK_SLAM) || (this->playerSwordAttack == GDF_SWORD_ATK_WARLOCK)) &&
+        (this->playerSwordTimer > atk->impactFrame) &&
+        (this->playerSwordTimer < atk->impactFrame + 4)) {
+        BossGanon_Player_SetAT(this, play);
+    }
+
+    // The fists: no cooldown. A press is kept, and the next punch comes as soon as this one's strike is out (about
+    // 0.2 s); after the uppercut the combo starts over; R held makes it the Warlock Punch
+    if (sGdfFists && (this->playerSwordAttack != GDF_SWORD_ATK_WARLOCK)) {
+        if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
+            this->playerSwordQueued = true;
+        }
+        if (this->playerSwordQueued && (sGdfPunchStop == 0) &&
+            (this->playerSwordTimer >= MAX(4, atk->activeStart + 1))) {
+            this->playerSwordQueued = false;
+            BossGanon_Player_SetupSwordAttack(this, play,
+                                              CHECK_BTN_ALL(input->cur.button, BTN_R) ? GDF_SWORD_ATK_WARLOCK
+                                              : (atk->next != 0)                       ? atk->next
+                                                                                        : GDF_SWORD_ATK_FIST1);
+            return;
+        }
+    }
+
+    // Next hit of the combo
+    if ((atk->comboFrom >= 0) && (this->playerSwordTimer >= atk->comboFrom) &&
+        CHECK_BTN_ALL(input->press.button, BTN_B)) {
+        this->playerSwordQueued = true;
+    }
+    if (this->playerSwordQueued && (this->playerSwordTimer >= atk->activeEnd) &&
+        BossGanon_Player_CanStartAttack(this, play)) {
+        // Phantom Ganon finishes the combo with a stab of the spear instead of the overhead slam
+        BossGanon_Player_SetupSwordAttack(this, play,
+                                          (BossGanon_Player_UsesSpear() && (atk->next == GDF_SWORD_ATK_COMBO3))
+                                              ? GDF_SWORD_ATK_THRUST
+                                              : atk->next);
+        return;
+    }
+
+    // Stick + R cancels the recovery into a dash
+    stickYaw = BossGanon_Player_StickYaw(play);
+    if ((this->playerSwordTimer > atk->activeEnd) && (sPlayerSwordState == GDF_SWORD_DRAWN) &&
+        CHECK_BTN_ALL(input->press.button, BTN_R) && (stickYaw >= 0) && BossGanon_Player_CanStartAttack(this, play)) {
+        BossGanon_Player_SetupSwordDash(this, play, (s16)stickYaw);
+        return;
+    }
+
+    // A punch that connects: a heavy thud, a flash at his fist, the ground and pad jolting, and a moment's hit stop
+    if (sGdfFists && (this->playerSwordAttack >= GDF_SWORD_ATK_FIST1) &&
+        (this->playerSwordAttack <= GDF_SWORD_ATK_FIST3)) {
+        if (this->playerSwordTimer == atk->activeStart) {
+            this->playerSwordQuad.base.atFlags &= ~AT_HIT;
+            this->collider.base.atFlags &= ~AT_HIT;
+            sGdfPunchLast = -10;
+            sGdfPunchLaunched = false;
+        }
+        // People (not monsters) caught by the fist go flying, unhurt: a shove, sideways, up off their feet
+        if ((sGdfPunchStop == 0) && (this->playerSwordTimer >= atk->activeStart) &&
+            (this->playerSwordTimer <= atk->activeEnd)) {
+            u8 upper = this->playerSwordAttack == GDF_SWORD_ATK_FIST3;
+
+            BossGanon_Player_PunchLaunch(this, play, 45.0f, upper ? 5.0f : 11.0f, upper ? 17.0f : 6.0f);
+            if (sGdfPunchLaunched && (sGdfPunchLast < 0)) {
+                sGdfPunchLast = this->playerSwordTimer;
+                BossGanon_Player_PunchImpact(this, play);
+            }
+        }
+        if ((sGdfPunchStop == 0) && (this->playerSwordTimer >= atk->activeStart) &&
+            (this->playerSwordTimer <= atk->activeEnd + 1) && (this->playerSwordTimer - sGdfPunchLast >= 4) &&
+            ((this->playerSwordQuad.base.atFlags | this->collider.base.atFlags) & AT_HIT)) {
+            this->playerSwordQuad.base.atFlags &= ~AT_HIT;
+            this->collider.base.atFlags &= ~AT_HIT;
+            sGdfPunchLast = this->playerSwordTimer;
+            BossGanon_Player_PunchImpact(this, play);
+        }
+    }
+    if (sGdfPunchStop > 0) {
+        sGdfPunchStop--;
+        return;
+    }
+
+    this->playerSwordTimer++;
+    if (this->playerSwordTimer >= atk->length) {
+        BossGanon_Player_SetupSwordIdle(this, play);
+    }
 }
 
 #define GDF_DASH_FRAMES 9
 
 // A quick dash; B during it turns into a lunging thrust
 void BossGanon_Player_SwordDash(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-}
+    Input* input = &play->state.input[0];
 
-// Used by PlayAsGanondorf.cpp to move Link along with the dash and the thrust
+    f32 t = this->playerDashTimer;
+    f32 w = BossGanon_Player_SmoothStep(CLAMP((t + 1.0f) / 2.0f, 0.0f, 1.0f) *
+                                        CLAMP((GDF_DASH_FRAMES - t) / 3.0f, 0.0f, 1.0f));
+
+    SkelAnime_Update(&this->skelAnime);
+    Math_ApproachZeroF(&this->playerWalkWeight, 1.0f, 0.3f);
+    // A lunging step: his legs in a long stride, right foot forward, and leaning into it
+    if (this->playerGrounded && (w > 0.0f)) {
+        f32 savedFrame = this->playerWalkFrame;
+        f32 savedWeight = this->playerWalkWeight;
+        f32 savedStride = this->playerWalkStride;
+
+        this->playerWalkFrame = GDF_LUNGE_FRAME;
+        this->playerWalkWeight = MAX(w, savedWeight);
+        this->playerWalkStride = 1.3f;
+        BossGanon_Player_ApplyWalk(this);
+        this->playerWalkFrame = savedFrame;
+        this->playerWalkWeight = savedWeight;
+        this->playerWalkStride = savedStride;
+    }
+    BossGanon_Player_ApplyStanceArms(this);
+    if (BossGanon_Player_HasTrident()) {
+        // The trident drawn back for the thrust as he steps in (the stab's run-up, so B carries straight on into it)
+        BossGanon_Player_ApplyClip(this, sGdfClipStab, ARRAY_COUNT(sGdfClipStab), t * (11.0f / GDF_DASH_FRAMES),
+                                   false, w, 1.0f);
+    } else {
+        BossGanon_Player_TwistLean(this, 0.0f, 0x0C00 * w);
+    }
+
+    // The whoosh, for as long as the dash lasts
+    Audio_PlayActorSound2(&this->actor, NA_SE_EN_FANTOM_FLOAT - SFX_FLAG);
+
+    this->playerDashTimer++;
+    if (this->playerDashTimer > GDF_DASH_FRAMES / 2) {
+        Math_ApproachZeroF(&this->playerDashSpeed, 1.0f, 5.0f);
+    }
+
+    if ((sPlayerSwordState == GDF_SWORD_DRAWN) && CHECK_BTN_ALL(input->press.button, BTN_B) &&
+        BossGanon_Player_CanStartAttack(this, play)) {
+        this->playerDashSpeed = 30.0f;
+        this->playerDashTimer = 0;
+        Audio_StopSfxByPosAndId(&this->actor.projectedPos, NA_SE_EN_FANTOM_FLOAT);
+        BossGanon_Player_SetupSwordAttack(this, play, GDF_SWORD_ATK_THRUST);
+        return;
+    }
+
+    if (this->playerDashTimer >= GDF_DASH_FRAMES) {
+        Audio_StopSfxByPosAndId(&this->actor.projectedPos, NA_SE_EN_FANTOM_FLOAT);
+        this->playerDashSpeed = 0.0f;
+        BossGanon_Player_SetupSwordIdle(this, play);
+    }
+}
 
 // ---- Drawing and hits --------------------------------------------------------------------------
 
@@ -4284,10 +7203,8 @@ void BossGanon_Player_SwordDash(BossGanon* this, PlayState* play) {
 #define GDF_SPEAR_TIP_Z 8520.0f
 
 // Ganondorf limb for each Phantom Ganon limb, and Phantom Ganon's limb parents
-static const s8 sGdfPgSource[25] = { 0, 1,  1,  3,  3,  4,  5,  7,  7,  8,  9,  9, 9,
-                                     1, 10, 18, 18, 19, 19, 20, 21, 22, 22, 23, 24 };
-static const s8 sGdfPgParent[25] = { -1, 0, 1, 2,  3,  4,  5,  2,  7,  8,  9,  10, 11,
-                                     2,  2, 0, 15, 16, 17, 18, 19, 16, 21, 22, 23 };
+static const s8 sGdfPgSource[25] = { 0, 1, 1, 3, 3, 4, 5, 7, 7, 8, 9, 9, 9, 1, 10, 18, 18, 19, 19, 20, 21, 22, 22, 23, 24 };
+static const s8 sGdfPgParent[25] = { -1, 0, 1, 2, 3, 4, 5, 2, 7, 8, 9, 10, 11, 2, 2, 0, 15, 16, 17, 18, 19, 16, 21, 22, 23 };
 // Row-major turns from his hand space into Ganondorf's (right hand: spear tip to the blade's -z; left: mirrored)
 static const f32 sGdfPgHandR[3][3] = { { 0, 1, 0 }, { 0, 0, -1 }, { -1, 0, 0 } };
 static const f32 sGdfPgHandL[3][3] = { { 0, 1, 0 }, { 0, 0, 1 }, { 1, 0, 0 } };
@@ -4298,11 +7215,17 @@ static const f32 sGdfPgFoot[3][3] = { { 0, 0, 1 }, { 0, -1, 0 }, { 1, 0, 0 } };
 static const Vec3s sGdfPgSpearRot = { 16286, -16384, 16286 };
 
 s32 BossGanon_Player_IsPhantom(void) {
-    // Play as Ganondorf (2S2H): not ported yet
-    return 0;
+    return false; // (the Phantom Ganon skin is set aside for now: 8 Nov 2026)
 }
 
 // A trident in his hands (the weapon menu): the spear's moveset (the combo ends in a stab) and no sheath
+static s32 BossGanon_Player_HasTrident(void) {
+    return !BossGanon_Player_IsPhantom() && !sGdfDagger && !sGdfFists && (GanondorfTrident_GetSelected() != 0);
+}
+
+static s32 BossGanon_Player_UsesSpear(void) {
+    return BossGanon_Player_IsPhantom() || BossGanon_Player_HasTrident();
+}
 
 typedef f32 GdfMat3[3][3];
 
@@ -4369,6 +7292,68 @@ static void BossGanon_Pg_ToRot(GdfMat3 m, Vec3s* rot) {
     rot->x = (s16)(atan2f(m[2][1], m[2][2]) * (32768.0f / M_PI));
     rot->y = (s16)(asinf(sy) * (32768.0f / M_PI));
     rot->z = (s16)(atan2f(m[1][0], m[0][0]) * (32768.0f / M_PI));
+}
+
+#define GDF_STORM_ROWS 54
+#define GDF_STORM_BOLT 18   // the lightning strikes his raised trident (the strike clip's row 4)
+#define GDF_STORM_THRUST 28 // driven down: the light hits the ground below him (the strike clip's row 14)
+#define GDF_STORM_COST 15
+
+static f32 sGdfStrafeRoll = 0.0f;
+static f32 sGdfStrafePitch = 0.0f;
+static Vec3f sGdfStrafePrev;
+
+// Strafing in the air with the trident, as Phantom Ganon does: he banks into a sideways glide and dips forward into a
+// forward one (from how far he moved this frame, in his own facing)
+static void BossGanon_Player_ApplyStrafeLean(BossGanon* this) {
+    Vec3s* joints = this->skelAnime.jointTable;
+    f32 dx = this->actor.world.pos.x - sGdfStrafePrev.x;
+    f32 dz = this->actor.world.pos.z - sGdfStrafePrev.z;
+    f32 sinY = Math_SinS(this->actor.shape.rot.y);
+    f32 cosY = Math_CosS(this->actor.shape.rot.y);
+    f32 side = (-dx * cosY) + (dz * sinY); // to his right
+    f32 fwd = (dx * sinY) + (dz * cosY);
+    u8 on = !this->playerGrounded && BossGanon_Player_HasTrident() && (sPlayerSwordState == GDF_SWORD_DRAWN);
+    GdfMat3 root;
+    GdfMat3 turn;
+    GdfMat3 out;
+    f32 r;
+    f32 p;
+
+    sGdfStrafePrev = this->actor.world.pos;
+    if ((SQ(dx) + SQ(dz)) > SQ(40.0f)) {
+        side = fwd = 0.0f; // (moved by the scene, not flown)
+    }
+    Math_ApproachF(&sGdfStrafeRoll, on ? CLAMP(side * 0.035f, -0.4f, 0.4f) : 0.0f, 0.2f, 0.05f);
+    Math_ApproachF(&sGdfStrafePitch, on ? CLAMP(fwd * 0.02f, -0.15f, 0.3f) : 0.0f, 0.2f, 0.04f);
+    if ((fabsf(sGdfStrafeRoll) < 0.001f) && (fabsf(sGdfStrafePitch) < 0.001f)) {
+        return;
+    }
+    // About his forward axis (the top of him to the side he glides to), then about his left (forward)
+    r = sGdfStrafeRoll;
+    p = sGdfStrafePitch;
+    turn[0][0] = cosf(r);  turn[0][1] = -sinf(r) * cosf(p); turn[0][2] = sinf(r) * sinf(p);
+    turn[1][0] = sinf(r);  turn[1][1] = cosf(r) * cosf(p);  turn[1][2] = -cosf(r) * sinf(p);
+    turn[2][0] = 0.0f;     turn[2][1] = sinf(p);            turn[2][2] = cosf(p);
+    BossGanon_Pg_FromRot(&joints[1], root);
+    BossGanon_Pg_Mul(turn, root, out, false);
+    BossGanon_Pg_ToRot(out, &joints[1]);
+}
+
+// C-Left in the air with the trident: Phantom Ganon's lightning from horseback. He raises the trident, the lightning
+// strikes it, and he drives it down: it bursts on the ground right below him and runs out along it in eight rays
+static s32 BossGanon_Player_TrySpearStorm(BossGanon* this, PlayState* play) {
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
+    return 0;
+}
+
+static s32 BossGanon_Pg_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
+                                         void* thisx) {
+    // The spear is drawn in the post callback, a little smaller than his own
+    if (limbIndex == 13) {
+        *dList = NULL;
+    }
+    return false;
 }
 
 // His hair: the running clips pitch his head, and the hair (hanging from it) swung in through the back of his armour's
@@ -4452,313 +7437,142 @@ static void BossGanon_Player_HairOverride(BossGanon* this, Vec3s* rot) {
     BossGanon_Pg_ToRot(Rn, rot);
 }
 
+static void BossGanon_Pg_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void* thisx) {
+    static Vec3f sBase = { 0.0f, 0.0f, GDF_SPEAR_BASE_Z };
+    static Vec3f sTip = { 0.0f, 0.0f, GDF_SPEAR_TIP_Z };
+    BossGanon* this = (BossGanon*)thisx;
+
+    if (limbIndex == 13) {
+        OPEN_DISPS(play->state.gfxCtx);
+        Matrix_Push();
+        Matrix_Scale(GDF_SPEAR_SCALE, GDF_SPEAR_SCALE, GDF_SPEAR_SCALE, MTXMODE_APPLY);
+        gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPDisplayList(POLY_OPA_DISP++, gPhantomGanonSkelLimbsLimb_00C610DL_009298);
+        Matrix_MultVec3f(&sBase, &this->playerSpearBase);
+        Matrix_MultVec3f(&sTip, &this->playerSpearTip);
+        this->playerSpearValid = true;
+        Matrix_Pop();
+        CLOSE_DISPS(play->state.gfxCtx);
+    }
+}
+
+static Gfx* BossGanon_Pg_NullDL(GraphicsContext* gfxCtx) {
+    Gfx* dList = (Gfx*)Graph_Alloc(gfxCtx, sizeof(Gfx));
+
+    gSPEndDisplayList(dList);
+    return dList;
+}
+
 static void BossGanon_Player_DrawPhantom(BossGanon* this, PlayState* play, MtxF* base) {
-    // Play as Ganondorf (2S2H): not ported yet
+    GdfMat3 baseRot;
+    GdfMat3 limbRot;
+    GdfMat3 gdfWorld[25];
+    GdfMat3 world[25];
+    GdfMat3 tmp;
+    GdfMat3 local;
+    f32 baseScale = 1.0f;
+    Vec3f rootPos;
+    Vec3f d;
+    s32 i;
+
+    if (!this->playerPgReady) {
+        SkelAnime_Init(play, &this->playerPgSkel, (SkeletonHeader*)gPhantomGanonSkel, NULL, this->playerPgJoints,
+                       this->playerPgMorph, 26);
+        this->playerPgReady = true;
+    }
+
+    // Ganondorf's limbs, relative to his actor
+    BossGanon_Pg_FromMtxF(base, baseRot, &baseScale);
+    for (i = 0; i < 25; i++) {
+        BossGanon_Pg_FromMtxF(&sGdfLimbMtx[i], limbRot, NULL);
+        BossGanon_Pg_Mul(baseRot, limbRot, gdfWorld[i], true);
+    }
+    d.x = (sGdfLimbMtx[0].mf[3][0] - base->mf[3][0]) / baseScale;
+    d.y = (sGdfLimbMtx[0].mf[3][1] - base->mf[3][1]) / baseScale;
+    d.z = (sGdfLimbMtx[0].mf[3][2] - base->mf[3][2]) / baseScale;
+    rootPos.x = baseRot[0][0] * d.x + baseRot[1][0] * d.y + baseRot[2][0] * d.z;
+    rootPos.y = baseRot[0][1] * d.x + baseRot[1][1] * d.y + baseRot[2][1] * d.z;
+    rootPos.z = baseRot[0][2] * d.x + baseRot[1][2] * d.y + baseRot[2][2] * d.z;
+
+    // His limbs take the same world rotations, then back to rotations relative to each parent
+    for (i = 0; i < 25; i++) {
+        if (i == 6) {
+            BossGanon_Pg_Mul(gdfWorld[sGdfPgSource[i]], sGdfPgHandL, world[i], false);
+        } else if (i == 10) {
+            BossGanon_Pg_Mul(gdfWorld[sGdfPgSource[i]], sGdfPgHandR, world[i], false);
+        } else if ((i == 20) || (i == 24)) {
+            BossGanon_Pg_Mul(gdfWorld[sGdfPgSource[i]], sGdfPgFoot, world[i], false);
+        } else if (i == 11) {
+            Vec3s spear = sGdfPgSpearRot;
+
+            BossGanon_Pg_FromRot(&spear, tmp);
+            BossGanon_Pg_Mul(world[10], tmp, world[i], false);
+        } else if (i == 12) {
+            memcpy(world[i], world[11], sizeof(GdfMat3));
+        } else {
+            memcpy(world[i], gdfWorld[sGdfPgSource[i]], sizeof(GdfMat3));
+        }
+
+        if (sGdfPgParent[i] < 0) {
+            memcpy(local, world[i], sizeof(GdfMat3));
+        } else {
+            BossGanon_Pg_Mul(world[sGdfPgParent[i]], world[i], local, true);
+        }
+        BossGanon_Pg_ToRot(local, &this->playerPgJoints[1 + i]);
+    }
+    this->playerPgJoints[0].x = (s16)(rootPos.x / GDF_PG_SCALE);
+    this->playerPgJoints[0].y = (s16)(rootPos.y / GDF_PG_SCALE);
+    this->playerPgJoints[0].z = (s16)(rootPos.z / GDF_PG_SCALE);
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Matrix_Push();
+    Matrix_Put(base);
+    Matrix_Scale(GDF_PG_SCALE, GDF_PG_SCALE, GDF_PG_SCALE, MTXMODE_APPLY);
+    gSPSegment(POLY_OPA_DISP++, 0x08, BossGanon_Pg_NullDL(play->state.gfxCtx));
+    gDPSetEnvColor(POLY_OPA_DISP++, 255, 255, 255, 255);
+    this->playerSpearValid = false;
+    SkelAnime_DrawOpa(play, this->playerPgSkel.skeleton, this->playerPgJoints, BossGanon_Pg_OverrideLimbDraw,
+                      BossGanon_Pg_PostLimbDraw, this);
+    Matrix_Pop();
+
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
 // Door kick: while Link opens a door, Ganondorf raises his right leg straight out in front (the whole leg turns about
 // the hip) and leans back, timed so the foot lands on the frame the door flies off (z_en_door.c)
 #define GDF_KICK_LIFT_DEG 80.0f
 
-// Raises his right leg straight out by `deg` (scaled by the weight `w`, 0 to 1) and leans back
-
 // ---- No door holds him ----
 // Locked doors (small key or boss key), chained doors, barred doors waiting on a switch or a cleared room, the
 // Gerudo cells, gates, grates and breakable walls: A in front of one and he kicks it in. A door he unlocks or unbars
 // (and then kicks open as he goes through, like any door); a cell, gate, grate or wall he smashes to pieces.
-#define GDF_BREAK_KICK_FRAMES 22
-#define GDF_BREAK_KICK_IMPACT 8
+// The kick: Mixamo's "Great Sword Kick" (as for the Master Sword): a step in and a high front kick, then back
+#define GDF_BREAK_KICK_FRAMES 35 // its 53 rows at 1.5 a frame
+#define GDF_BREAK_KICK_IMPACT 13 // his foot meets it (the clip's row 20)
+#define GDF_BREAK_REACH 55.0f    // his kick lands this far ahead: he steps in to it for a door
 #define GDF_BREAK_RANGE 95.0f
 
-// The Door of Time's own opening scene (z_en_okarina_tag_cutscene_data.c), as the Song of Time plays it
-extern CutsceneData D_80ABFB40[];
-
-// Shut to him: locked, chained or barred (and so not opened the normal way)
-
-// A in front of a shut door (from the input filter, before Link reads A): the kick starts
-
 static void BossGanon_Player_ApplyBreakKick(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
-
-// Chests, opened his way. Small ones (also a small chest opened slowly, for something new) he boots open: Mixamo's
-// "Kick Soccerball", his left foot meeting the lid as it bursts open (z_en_box.c, EnBox_GdfKickFrame). Big ones and
-// boss key chests he bends down to, grips and heaves the lid up over his head: "Opening A Lid", lifting it as it
-// cracks open and pushing it up and over as it swings open. Both at the clips' own speed (a chest's animation runs
-// 1.5 frames a game frame, as the clips' 30 a second do). His root follows each clip's hips (sGdfClip*Root, its
-// planted feet's offset from the root, the other way), so his feet stay where they stand while his knees bend.
-// Rows as the other clips; the lid's are its source's frames 20 to 200.
-// clang-format off
-static const Vec3s sGdfClipKick[22][13] = {
-    { { 3263, -29317, 5468 }, { 1129, -28086, -10483 }, { 311, -28901, 8041 }, { 4796, -28208, -9015 }, { 18351, -19551, -13453 }, { 16949, -24657, 2178 }, { -14325, -25176, -7809 }, { -11339, -27564, 3412 }, { -16318, 4705, -15497 }, { 16428, -2364, 16931 }, { 16663, -14356, 16157 }, { 25737, 13590, 7274 }, { -26456, 10868, 9054 } },
-    { { 3434, -28524, 8637 }, { 1195, -27321, -12335 }, { 159, -28738, 8609 }, { 5084, -27999, -9497 }, { 18320, -19314, -13833 }, { 17021, -24653, 1597 }, { -14292, -25293, -7484 }, { -10970, -27604, 4202 }, { -16155, 4368, -15512 }, { 16420, -2205, 16969 }, { 16626, -14203, 16358 }, { 25850, 13183, 7614 }, { -26421, 10470, 9609 } },
-    { { 3600, -26799, 12994 }, { 957, -26529, -13975 }, { 163, -28567, 9159 }, { 5306, -27735, -10130 }, { 18375, -19396, -13645 }, { 17177, -24552, 1466 }, { -14261, -25476, -6899 }, { -10529, -27608, 5190 }, { -16155, 4007, -15582 }, { 16527, -2013, 16974 }, { 16679, -13990, 16363 }, { 25888, 12899, 7965 }, { -26238, 10362, 10208 } },
-    { { 3860, -24116, 17422 }, { 366, -26700, -13673 }, { 327, -28354, 9795 }, { 5390, -27292, -11228 }, { 18262, -19567, -13551 }, { 17402, -24406, 1240 }, { -14291, -25671, -6065 }, { -10241, -27477, 6335 }, { -16364, 3614, -15681 }, { 16708, -1765, 16935 }, { 16756, -13694, 16206 }, { 25924, 12898, 7846 }, { -25972, 10813, 10418 } },
-    { { 4254, -21457, 20530 }, { 348, -27448, -12103 }, { 410, -28073, 10570 }, { 5388, -26602, -12780 }, { 17896, -19830, -13656 }, { 17487, -24366, 728 }, { -14301, -25896, -4986 }, { -10175, -27197, 7535 }, { -16567, 3198, -15660 }, { 16885, -1462, 16893 }, { 16879, -13284, 15954 }, { 26059, 13179, 6874 }, { -25749, 11661, 10050 } },
-    { { 4219, -19073, 22769 }, { 521, -28898, -8041 }, { 379, -27762, 11362 }, { 5390, -25862, -14217 }, { 17415, -20233, -13687 }, { 17581, -24308, 16 }, { -14244, -26117, -3876 }, { -10196, -26909, 8483 }, { -16663, 2789, -15574 }, { 17020, -1220, 16860 }, { 16917, -12928, 15779 }, { 26137, 13801, 5135 }, { -25573, 12355, 9663 } },
-    { { 3980, -17073, 24345 }, { 720, -29977, -934 }, { 292, -27468, 12059 }, { 5498, -25328, -15109 }, { 16893, -20514, -13922 }, { 17893, -24057, -1041 }, { -13998, -26420, -2459 }, { -10035, -26679, 9355 }, { -16652, 2519, -15650 }, { 17097, -1165, 16835 }, { 16843, -12850, 15808 }, { 26295, 14101, 3121 }, { -25449, 12562, 9724 } },
-    { { 3818, -15833, 25194 }, { 1404, -29149, 6954 }, { 395, -27296, 12441 }, { 5441, -24989, -15682 }, { 16377, -20817, -14087 }, { 17979, -23905, -2302 }, { -13894, -26553, -1372 }, { -9903, -26534, 9893 }, { -16751, 2375, -15708 }, { 17142, -1166, 16799 }, { 16693, -12851, 15883 }, { 26372, 14084, 2478 }, { -25245, 12506, 10309 } },
-    { { 3711, -14865, 25793 }, { 2553, -25424, 15720 }, { 722, -27219, 12594 }, { 5080, -24754, -16168 }, { 16032, -21241, -13849 }, { 17818, -23950, -2990 }, { -13836, -26615, -450 }, { -9471, -26534, 10308 }, { -17028, 2213, -15729 }, { 17368, -1155, 16768 }, { 17086, -12879, 15442 }, { 26606, 13674, 2265 }, { -24775, 12219, 11701 } },
-    { { 3695, -13813, 26373 }, { 3454, -19976, 22114 }, { 936, -27245, 12523 }, { 4814, -24674, -16372 }, { 16068, -21471, -13447 }, { 17601, -24163, -2521 }, { -13781, -26646, 297 }, { -9045, -26589, 10547 }, { -17215, 2253, -15776 }, { 17539, -1172, 16738 }, { 17310, -13045, 15128 }, { 26624, 13587, 2566 }, { -24261, 11904, 13026 } },
-    { { 3796, -12897, 26819 }, { 3822, -17673, 23939 }, { 1054, -27320, 12349 }, { 4632, -24607, -16524 }, { 16002, -21597, -13323 }, { 17354, -24385, -2052 }, { -13776, -26638, 815 }, { -8762, -26682, 10549 }, { -17338, 2388, -15850 }, { 17673, -1218, 16699 }, { 17519, -13302, 14814 }, { 26454, 13975, 2211 }, { -23769, 11558, 14193 } },
-    { { 3915, -11996, 27217 }, { 3562, -16548, 24769 }, { 1110, -27440, 12076 }, { 4507, -24618, -16542 }, { 15647, -21739, -13512 }, { 17064, -24566, -2305 }, { -13964, -26531, 1043 }, { -8736, -26773, 10339 }, { -17415, 2575, -15912 }, { 17815, -1348, 16620 }, { 17909, -13616, 14279 }, { 26506, 13970, 1506 }, { -23281, 11228, 15229 } },
-    { { 3996, -11111, 27578 }, { 2999, -17133, 24443 }, { 1129, -27607, 11687 }, { 4414, -24709, -16432 }, { 15277, -21877, -13712 }, { 16835, -24680, -2737 }, { -14313, -26347, 989 }, { -8857, -26811, 10135 }, { -17456, 2757, -15934 }, { 17977, -1503, 16526 }, { 18554, -13907, 13485 }, { 26801, 13451, 887 }, { -22917, 11011, 15924 } },
-    { { 4139, -10893, 27644 }, { 2160, -20891, 21422 }, { 1093, -27840, 11124 }, { 4346, -24915, -16136 }, { 15171, -21962, -13694 }, { 16797, -24685, -2917 }, { -14722, -26133, 594 }, { -9014, -26810, 9998 }, { -17451, 2901, -15890 }, { 18109, -1623, 16472 }, { 19273, -14144, 12665 }, { 27076, 12902, 656 }, { -22856, 10976, 16035 } },
-    { { 4301, -11043, 27560 }, { 1345, -24561, 17174 }, { 986, -28139, 10354 }, { 4350, -25298, -15527 }, { 15461, -21865, -13524 }, { 16831, -24724, -2330 }, { -15149, -25892, -371 }, { -9278, -26826, 9708 }, { -17366, 3031, -15773 }, { 18125, -1710, 16485 }, { 19815, -14372, 12077 }, { 27144, 12694, 1436 }, { -23223, 11132, 15388 } },
-    { { 4485, -12232, 27023 }, { 698, -27311, 12394 }, { 822, -28376, 9701 }, { 4450, -25710, -14806 }, { 15754, -21664, -13508 }, { 16855, -24755, -1763 }, { -15597, -25565, -1776 }, { -9816, -26841, 9122 }, { -17205, 3216, -15630 }, { 18017, -1776, 16516 }, { 20296, -14601, 11582 }, { 27103, 12595, 2605 }, { -23800, 11443, 14234 } },
-    { { 4574, -14461, 25884 }, { 251, -29146, 7103 }, { 548, -28590, 9072 }, { 4649, -26216, -13825 }, { 16109, -21399, -13511 }, { 16878, -24774, -1188 }, { -15794, -25289, -3317 }, { -10418, -26897, 8247 }, { -16917, 3469, -15483 }, { 17796, -1835, 16579 }, { 20486, -14789, 11441 }, { 26971, 12621, 3643 }, { -24455, 11673, 12871 } },
-    { { 4494, -17489, 23957 }, { 141, -29984, 984 }, { 268, -28735, 8616 }, { 4820, -26721, -12757 }, { 16532, -21092, -13485 }, { 16959, -24739, -620 }, { -15617, -25168, -4761 }, { -10901, -27054, 7017 }, { -16601, 3753, -15392 }, { 17497, -1903, 16670 }, { 20223, -14940, 11865 }, { 26921, 12494, 4375 }, { -25084, 11633, 11638 } },
-    { { 4374, -21173, 20798 }, { 183, -29591, -4932 }, { 109, -28812, 8359 }, { 4917, -27139, -11802 }, { 17018, -20762, -13391 }, { 16982, -24731, 125 }, { -15270, -25133, -5927 }, { -11241, -27255, 5549 }, { -16376, 3958, -15368 }, { 17212, -1974, 16741 }, { 19718, -15019, 12566 }, { 26807, 12415, 5219 }, { -25544, 11455, 10783 } },
-    { { 3962, -25658, 15032 }, { 453, -28152, -10356 }, { 90, -28834, 8282 }, { 4929, -27466, -11013 }, { 17519, -20434, -13249 }, { 16971, -24724, 857 }, { -14887, -25201, -6577 }, { -11328, -27410, 4512 }, { -16299, 4156, -15427 }, { 16965, -2062, 16800 }, { 18668, -14889, 13810 }, { 26544, 12566, 6125 }, { -25866, 11233, 10236 } },
-    { { 3395, -28744, 7889 }, { 945, -27193, -12635 }, { 148, -28862, 8185 }, { 4896, -27821, -10102 }, { 17957, -19986, -13346 }, { 16930, -24712, 1652 }, { -14601, -25221, -7122 }, { -11321, -27486, 4042 }, { -16271, 4400, -15483 }, { 16713, -2185, 16861 }, { 17535, -14611, 15124 }, { 26160, 12963, 6898 }, { -26171, 11057, 9633 } },
-    { { 3263, -29317, 5468 }, { 1129, -28086, -10483 }, { 310, -28901, 8041 }, { 4802, -28208, -9014 }, { 18351, -19551, -13453 }, { 16949, -24657, 2178 }, { -14325, -25176, -7809 }, { -11339, -27564, 3412 }, { -16318, 4705, -15497 }, { 16428, -2364, 16931 }, { 16663, -14356, 16157 }, { 25737, 13590, 7274 }, { -26456, 10868, 9054 } },
-};
-// clang-format on
-// clang-format off
-static const Vec3s sGdfClipKickRoot[22] = {
-    { 0, 0, 0 },        { -11, -21, -35 },  { -23, -47, -68 },  { -35, -90, -84 },  { -47, -156, -75 },
-    { -58, -230, -71 }, { -51, -300, -82 }, { -48, -343, -87 }, { -44, -365, -96 }, { -34, -371, -79 },
-    { -19, -376, -41 }, { -5, -370, 3 },    { 4, -352, 46 },    { 7, -315, 85 },    { 2, -254, 116 },
-    { -10, -197, 139 }, { -20, -139, 153 }, { -19, -93, 151 },  { -15, -61, 127 },  { -5, -43, 92 },
-    { 2, -24, 51 },     { 0, 0, 0 },
-};
-// clang-format on
-// clang-format off
-static const Vec3s sGdfClipLid[181][13] = {
-    { { 2001, -29078, 7104 }, { -227, -29264, -6602 }, { -2201, -29241, 6333 }, { -547, -29373, -6078 }, { 6918, -27002, 11093 }, { 1119, -26999, 13030 }, { -9673, -26509, 10183 }, { -453, -25746, 15392 }, { -16401, 2838, -16638 }, { 15993, 1205, 16315 }, { -15746, -11927, -17210 }, { 3456, 13457, 26589 }, { -11890, 14277, 23554 } },
-    { { 2017, -29069, 7137 }, { -238, -29268, -6583 }, { -2200, -29233, 6372 }, { -545, -29376, -6065 }, { 6926, -27042, 10989 }, { 1091, -27047, 12933 }, { -9783, -26515, 10062 }, { -554, -25819, 15267 }, { -16401, 2844, -16638 }, { 15995, 1165, 16309 }, { -15742, -11712, -17220 }, { 3432, 13789, 26421 }, { -11642, 14414, 23594 } },
-    { { 2027, -29058, 7178 }, { -243, -29273, -6562 }, { -2199, -29223, 6417 }, { -544, -29379, -6047 }, { 6934, -27085, 10876 }, { 1064, -27098, 12828 }, { -9916, -26522, 9912 }, { -677, -25908, 15109 }, { -16400, 2853, -16638 }, { 15994, 1112, 16303 }, { -15739, -11529, -17223 }, { 3306, 14304, 26162 }, { -11300, 14607, 23642 } },
-    { { 2025, -29045, 7230 }, { -237, -29278, -6540 }, { -2195, -29212, 6468 }, { -547, -29384, -6024 }, { 6937, -27130, 10764 }, { 1034, -27151, 12718 }, { -10047, -26534, 9748 }, { -806, -26005, 14936 }, { -16400, 2860, -16639 }, { 15994, 1043, 16296 }, { -15735, -11359, -17225 }, { 3107, 15049, 25766 }, { -10809, 14904, 23686 } },
-    { { 2009, -29031, 7292 }, { -219, -29284, -6510 }, { -2186, -29199, 6529 }, { -556, -29390, -5992 }, { 6957, -27170, 10649 }, { 966, -27201, 12615 }, { -10190, -26544, 9569 }, { -967, -26111, 14740 }, { -16399, 2864, -16640 }, { 15990, 955, 16288 }, { -15723, -11196, -17235 }, { 2918, 15982, 25220 }, { -10101, 15349, 23714 } },
-    { { 1985, -29012, 7374 }, { -195, -29293, -6472 }, { -2176, -29180, 6619 }, { -568, -29396, -5962 }, { 7051, -27200, 10508 }, { 805, -27245, 12533 }, { -10376, -26547, 9358 }, { -1161, -26234, 14506 }, { -16398, 2868, -16636 }, { 15976, 843, 16280 }, { -15705, -11031, -17252 }, { 2793, 16986, 24570 }, { -9152, 15947, 23705 } },
-    { { 1969, -28978, 7511 }, { -181, -29301, -6436 }, { -2168, -29144, 6778 }, { -579, -29399, -5947 }, { 7252, -27219, 10323 }, { 534, -27283, 12464 }, { -10619, -26544, 9089 }, { -1338, -26382, 14220 }, { -16399, 2874, -16630 }, { 15957, 698, 16273 }, { -15693, -10849, -17266 }, { 2677, 17927, 23905 }, { -8022, 16636, 23641 } },
-    { { 1974, -28921, 7724 }, { -185, -29309, -6398 }, { -2158, -29089, 7011 }, { -591, -29400, -5940 }, { 7525, -27225, 10107 }, { 200, -27321, 12391 }, { -10897, -26542, 8762 }, { -1470, -26552, 13886 }, { -16409, 2888, -16629 }, { 15941, 508, 16270 }, { -15697, -10639, -17268 }, { 2445, 18751, 23290 }, { -6852, 17339, 23503 } },
-    { { 2011, -28832, 8041 }, { -213, -29313, -6379 }, { -2152, -29010, 7332 }, { -592, -29399, -5947 }, { 7753, -27224, 9937 }, { -69, -27365, 12295 }, { -11173, -26549, 8386 }, { -1604, -26734, 13517 }, { -16433, 2911, -16640 }, { 15931, 267, 16274 }, { -15712, -10401, -17260 }, { 2079, 19530, 22677 }, { -5761, 18031, 23275 } },
-    { { 2076, -28703, 8474 }, { -260, -29309, -6397 }, { -2167, -28902, 7744 }, { -567, -29392, -5982 }, { 7793, -27239, 9865 }, { -127, -27437, 12133 }, { -11432, -26572, 7951 }, { -1787, -26916, 13127 }, { -16472, 2941, -16669 }, { 15919, -23, 16285 }, { -15727, -10149, -17249 }, { 1765, 20328, 21992 }, { -4764, 18703, 22968 } },
-    { { 2146, -28532, 9019 }, { -308, -29294, -6464 }, { -2207, -28759, 8249 }, { -513, -29377, -6060 }, { 7612, -27306, 9822 }, { 53, -27565, 11839 }, { -11710, -26606, 7416 }, { -1997, -27097, 12718 }, { -16522, 2978, -16710 }, { 15894, -359, 16299 }, { -15732, -9887, -17238 }, { 1641, 21098, 21265 }, { -3769, 19332, 22629 } },
-    { { 2204, -28316, 9662 }, { -346, -29267, -6583 }, { -2263, -28574, 8856 }, { -446, -29350, -6195 }, { 7337, -27438, 9661 }, { 328, -27753, 11387 }, { -12081, -26619, 6745 }, { -2159, -27283, 12287 }, { -16575, 3027, -16755 }, { 15855, -738, 16311 }, { -15723, -9599, -17232 }, { 1627, 21708, 20643 }, { -2668, 19877, 22311 } },
-    { { 2244, -28060, 10372 }, { -381, -29232, -6734 }, { -2326, -28341, 9560 }, { -382, -29312, -6375 }, { 7167, -27596, 9332 }, { 506, -27964, 10851 }, { -12583, -26573, 5962 }, { -2222, -27479, 11830 }, { -16611, 3100, -16786 }, { 15806, -1158, 16317 }, { -15703, -9262, -17235 }, { 1506, 22092, 20241 }, { -1449, 20308, 22033 } },
-    { { 2286, -27776, 11103 }, { -435, -29195, -6889 }, { -2411, -28064, 10325 }, { -311, -29271, -6564 }, { 7189, -27720, 8941 }, { 554, -28150, 10358 }, { -13124, -26476, 5175 }, { -2248, -27685, 11335 }, { -16616, 3207, -16794 }, { 15753, -1607, 16322 }, { -15682, -8874, -17242 }, { 1254, 22335, 19990 }, { -265, 20650, 21760 } },
-    { { 2347, -27472, 11822 }, { -524, -29163, -7018 }, { -2536, -27758, 11094 }, { -212, -29236, -6725 }, { 7377, -27784, 8580 }, { 541, -28290, 9970 }, { -13555, -26382, 4502 }, { -2342, -27890, 10800 }, { -16601, 3350, -16787 }, { 15700, -2074, 16338 }, { -15677, -8458, -17235 }, { 994, 22541, 19771 }, { 672, 20992, 21422 } },
-    { { 2431, -27154, 12520 }, { -640, -29137, -7114 }, { -2694, -27438, 11828 }, { -84, -29208, -6847 }, { 7631, -27813, 8258 }, { 503, -28402, 9646 }, { -13791, -26336, 4031 }, { -2572, -28075, 10255 }, { -16595, 3518, -16786 }, { 15656, -2545, 16370 }, { -15699, -8039, -17202 }, { 770, 22791, 19493 }, { 1258, 21487, 20897 } },
-    { { 2521, -26816, 13211 }, { -762, -29111, -7208 }, { -2846, -27110, 12529 }, { 38, -29178, -6975 }, { 7874, -27837, 7943 }, { 412, -28509, 9331 }, { -13808, -26360, 3806 }, { -2952, -28228, 9719 }, { -16624, 3694, -16804 }, { 15630, -3005, 16420 }, { -15749, -7618, -17145 }, { 464, 23109, 19124 }, { 1542, 22231, 20085 } },
-    { { 2616, -26451, 13910 }, { -883, -29071, -7356 }, { -2955, -26762, 13232 }, { 120, -29127, -7185 }, { 8095, -27864, 7622 }, { 257, -28618, 8998 }, { -13640, -26456, 3750 }, { -3452, -28354, 9172 }, { -16687, 3870, -16837 }, { 15616, -3440, 16475 }, { -15808, -7174, -17082 }, { -47, 23453, 18706 }, { 1684, 23107, 19059 } },
-    { { 2735, -26058, 14611 }, { -1020, -29006, -7591 }, { -3022, -26384, 13954 }, { 167, -29045, -7508 }, { 8308, -27887, 7302 }, { 87, -28724, 8657 }, { -13447, -26563, 3688 }, { -3962, -28455, 8639 }, { -16758, 4040, -16868 }, { 15599, -3842, 16525 }, { -15843, -6704, -17039 }, { -699, 23740, 18328 }, { 1892, 23882, 18057 } },
-    { { 2896, -25657, 15275 }, { -1188, -28922, -7882 }, { -3093, -25988, 14664 }, { 227, -28942, -7893 }, { 8526, -27897, 7007 }, { -53, -28817, 8343 }, { -13417, -26601, 3519 }, { -4352, -28524, 8214 }, { -16813, 4193, -16882 }, { 15566, -4206, 16566 }, { -15838, -6238, -17023 }, { -1347, 23920, 18056 }, { 2276, 24443, 17243 } },
-    { { 3074, -25273, 15870 }, { -1369, -28835, -8167 }, { -3206, -25598, 15313 }, { 331, -28839, -8257 }, { 8766, -27886, 6746 }, { -150, -28893, 8073 }, { -13578, -26548, 3296 }, { -4583, -28560, 7958 }, { -16844, 4316, -16879 }, { 15522, -4531, 16602 }, { -15808, -5827, -17023 }, { -1910, 24026, 17863 }, { 2732, 24857, 16574 } },
-    { { 3227, -24918, 16392 }, { -1524, -28756, -8414 }, { -3341, -25233, 15879 }, { 458, -28748, -8564 }, { 9033, -27863, 6485 }, { -233, -28964, 7812 }, { -13781, -26467, 3097 }, { -4667, -28588, 7805 }, { -16863, 4412, -16870 }, { 15488, -4832, 16639 }, { -15782, -5492, -17027 }, { -2340, 24130, 17671 }, { 3038, 25259, 15898 } },
-    { { 3337, -24598, 16847 }, { -1635, -28690, -8616 }, { -3435, -24904, 16370 }, { 545, -28669, -8821 }, { 9325, -27834, 6190 }, { -321, -29042, 7516 }, { -13887, -26432, 2919 }, { -4576, -28646, 7647 }, { -16885, 4503, -16862 }, { 15478, -5129, 16677 }, { -15780, -5211, -17028 }, { -2579, 24293, 17412 }, { 3031, 25727, 15130 } },
-    { { 3415, -24326, 17222 }, { -1716, -28638, -8771 }, { -3462, -24620, 16789 }, { 566, -28602, -9035 }, { 9625, -27795, 5899 }, { -432, -29119, 7206 }, { -13905, -26444, 2713 }, { -4305, -28742, 7442 }, { -16902, 4598, -16848 }, { 15481, -5419, 16721 }, { -15792, -4959, -17024 }, { -2547, 24541, 17066 }, { 2753, 26205, 14344 } },
-    { { 3474, -24115, 17505 }, { -1787, -28604, -8866 }, { -3471, -24387, 17124 }, { 560, -28553, -9186 }, { 9923, -27735, 5683 }, { -564, -29181, 6940 }, { -13899, -26472, 2463 }, { -3917, -28856, 7210 }, { -16907, 4697, -16820 }, { 15482, -5692, 16771 }, { -15803, -4721, -17008 }, { -2258, 24853, 16651 }, { 2362, 26616, 13639 } },
-    { { 3525, -23954, 17714 }, { -1860, -28588, -8902 }, { -3523, -24201, 17375 }, { 587, -28527, -9267 }, { 10211, -27658, 5550 }, { -722, -29226, 6731 }, { -13859, -26517, 2182 }, { -3461, -28975, 6961 }, { -16910, 4805, -16793 }, { 15478, -5944, 16820 }, { -15806, -4497, -16971 }, { -1839, 25176, 16211 }, { 1961, 26960, 13011 } },
-    { { 3578, -23814, 17891 }, { -1933, -28587, -8892 }, { -3621, -24044, 17571 }, { 659, -28515, -9298 }, { 10487, -27579, 5426 }, { -877, -29269, 6524 }, { -13712, -26616, 1891 }, { -2965, -29096, 6682 }, { -16937, 4935, -16785 }, { 15481, -6185, 16854 }, { -15799, -4297, -16915 }, { -1459, 25469, 15785 }, { 1500, 27278, 12396 } },
-    { { 3642, -23659, 18082 }, { -2004, -28588, -8871 }, { -3706, -23887, 17767 }, { 731, -28505, -9325 }, { 10739, -27517, 5240 }, { -981, -29324, 6257 }, { -13534, -26728, 1567 }, { -2445, -29207, 6402 }, { -16987, 5099, -16803 }, { 15488, -6429, 16873 }, { -15781, -4130, -16861 }, { -1224, 25729, 15379 }, { 997, 27556, 11819 } },
-    { { 3722, -23468, 18315 }, { -2076, -28579, -8885 }, { -3741, -23701, 18007 }, { 761, -28482, -9391 }, { 10994, -27468, 4964 }, { -1050, -29390, 5925 }, { -13651, -26692, 1093 }, { -1803, -29294, 6216 }, { -17041, 5300, -16833 }, { 15486, -6684, 16886 }, { -15750, -3995, -16830 }, { -1125, 25963, 14988 }, { 788, 27747, 11378 } },
-    { { 3817, -23231, 18594 }, { -2164, -28547, -8965 }, { -3743, -23472, 18304 }, { 757, -28441, -9515 }, { 11388, -27372, 4592 }, { -1247, -29453, 5567 }, { -14372, -26331, 327 }, { -869, -29335, 6220 }, { -17078, 5525, -16861 }, { 15466, -6952, 16901 }, { -15715, -3878, -16826 }, { -999, 26189, 14599 }, { 1281, 27818, 11158 } },
-    { { 3917, -22955, 18914 }, { -2271, -28491, -9115 }, { -3769, -23197, 18646 }, { 765, -28381, -9693 }, { 12119, -27133, 4117 }, { -1802, -29486, 5229 }, { -15552, -25644, -718 }, { 298, -29316, 6364 }, { -17094, 5751, -16880 }, { 15443, -7229, 16919 }, { -15682, -3760, -16836 }, { -662, 26440, 14160 }, { 2407, 27732, 11186 } },
-    { { 4009, -22648, 19261 }, { -2390, -28416, -9317 }, { -3854, -22885, 19011 }, { 820, -28305, -9907 }, { 13191, -26709, 3552 }, { -2721, -29466, 4932 }, { -16681, -24867, -1841 }, { 1336, -29265, 6463 }, { -17098, 5960, -16889 }, { 15438, -7513, 16937 }, { -15644, -3626, -16849 }, { -132, 26746, 13589 }, { 3343, 27586, 11307 } },
-    { { 4079, -22325, 19620 }, { -2504, -28330, -9547 }, { -3992, -22547, 19383 }, { 913, -28222, -10134 }, { 14432, -26136, 2934 }, { -3821, -29388, 4661 }, { -17464, -24222, -2879 }, { 2030, -29235, 6417 }, { -17092, 6144, -16885 }, { 15455, -7803, 16951 }, { -15589, -3463, -16871 }, { 439, 27107, 12846 }, { 3419, 27600, 11249 } },
-    { { 4125, -21999, 19975 }, { -2602, -28239, -9787 }, { -4134, -22200, 19750 }, { 1006, -28138, -10355 }, { 15678, -25474, 2294 }, { -4903, -29268, 4401 }, { -17973, -23715, -3820 }, { 2474, -29229, 6287 }, { -17066, 6312, -16866 }, { 15477, -8102, 16964 }, { -15512, -3262, -16913 }, { 964, 27475, 12009 }, { 2661, 27824, 10896 } },
-    { { 4166, -21678, 20315 }, { -2692, -28146, -10029 }, { -4238, -21855, 20109 }, { 1062, -28056, -10570 }, { 16877, -24751, 1593 }, { -5862, -29125, 4170 }, { -18408, -23210, -4734 }, { 2863, -29215, 6190 }, { -17021, 6472, -16838 }, { 15483, -8408, 16978 }, { -15426, -3032, -16974 }, { 1532, 27784, 11211 }, { 1464, 28146, 10280 } },
-    { { 4239, -21357, 20637 }, { -2799, -28053, -10256 }, { -4290, -21524, 20453 }, { 1082, -27978, -10774 }, { 18030, -23966, 736 }, { -6670, -28974, 4004 }, { -18905, -22595, -5665 }, { 3294, -29169, 6189 }, { -16973, 6623, -16820 }, { 15477, -8713, 16992 }, { -15360, -2804, -17050 }, { 2276, 27985, 10567 }, { 108, 28451, 9514 } },
-    { { 4365, -21042, 20933 }, { -2945, -27966, -10453 }, { -4312, -21214, 20769 }, { 1089, -27906, -10958 }, { 19113, -23121, -305 }, { -7317, -28832, 3900 }, { -19474, -21848, -6590 }, { 3761, -29090, 6293 }, { -16934, 6762, -16822 }, { 15468, -9012, 17008 }, { -15325, -2609, -17134 }, { 3193, 28065, 10108 }, { -1347, 28672, 8723 } },
-    { { 4530, -20750, 21187 }, { -3129, -27885, -10613 }, { -4334, -20929, 21052 }, { 1097, -27842, -11118 }, { 20086, -22239, -1413 }, { -7773, -28722, 3829 }, { -20071, -21012, -7460 }, { 4253, -28976, 6503 }, { -16897, 6882, -16826 }, { 15450, -9293, 17047 }, { -15308, -2460, -17215 }, { 4111, 28059, 9787 }, { -2893, 28773, 7984 } },
-    { { 4702, -20495, 21397 }, { -3328, -27811, -10745 }, { -4357, -20667, 21304 }, { 1100, -27783, -11264 }, { 20911, -21376, -2408 }, { -8029, -28656, 3789 }, { -20637, -20151, -8247 }, { 4745, -28829, 6811 }, { -16857, 6978, -16813 }, { 15413, -9536, 17121 }, { -15293, -2352, -17281 }, { 4865, 28027, 9530 }, { -4453, 28756, 7299 } },
-    { { 4858, -20274, 21572 }, { -3511, -27744, -10860 }, { -4363, -20426, 21535 }, { 1088, -27724, -11410 }, { 21569, -20605, -3192 }, { -8127, -28624, 3823 }, { -21113, -19340, -8956 }, { 5180, -28665, 7175 }, { -16822, 7049, -16782 }, { 15370, -9720, 17207 }, { -15274, -2270, -17327 }, { 5424, 28008, 9280 }, { -5926, 28648, 6645 } },
-    { { 4981, -20081, 21724 }, { -3645, -27688, -10957 }, { -4346, -20211, 21740 }, { 1069, -27666, -11551 }, { 22048, -19985, -3802 }, { -8138, -28606, 3931 }, { -21466, -18634, -9591 }, { 5526, -28503, 7553 }, { -16807, 7096, -16752 }, { 15339, -9841, 17277 }, { -15253, -2194, -17358 }, { 5871, 27981, 9089 }, { -7234, 28475, 6070 } },
-    { { 5048, -19924, 21853 }, { -3709, -27650, -11032 }, { -4332, -20037, 21903 }, { 1069, -27618, -11665 }, { 22346, -19553, -4284 }, { -8121, -28596, 4039 }, { -21686, -18094, -10114 }, { 5789, -28359, 7889 }, { -16811, 7122, -16730 }, { 15325, -9914, 17327 }, { -15234, -2106, -17379 }, { 6247, 27913, 9047 }, { -8300, 28259, 5704 } },
-    { { 5051, -19820, 21947 }, { -3699, -27632, -11082 }, { -4338, -19923, 22006 }, { 1092, -27588, -11734 }, { 22474, -19328, -4618 }, { -8097, -28600, 4062 }, { -21778, -17782, -10465 }, { 5976, -28260, 8103 }, { -16820, 7129, -16716 }, { 15314, -9955, 17367 }, { -15221, -2007, -17388 }, { 6490, 27813, 9181 }, { -9057, 28034, 5661 } },
-    { { 5003, -19785, 21989 }, { -3634, -27631, -11104 }, { -4352, -19883, 22039 }, { 1121, -27579, -11753 }, { 22448, -19327, -4748 }, { -8043, -28627, 3977 }, { -21755, -17731, -10598 }, { 6074, -28230, 8134 }, { -16827, 7124, -16707 }, { 15295, -9968, 17404 }, { -15216, -1931, -17386 }, { 6513, 27726, 9425 }, { -9508, 27829, 5929 } },
-    { { 4935, -19827, 21966 }, { -3550, -27648, -11090 }, { -4346, -19924, 22003 }, { 1126, -27590, -11727 }, { 22303, -19513, -4672 }, { -7927, -28679, 3833 }, { -21656, -17900, -10516 }, { 6104, -28245, 8060 }, { -16827, 7121, -16699 }, { 15264, -9945, 17437 }, { -15216, -1931, -17373 }, { 6330, 27683, 9674 }, { -9832, 27635, 6296 } },
-    { { 4864, -19932, 21888 }, { -3460, -27679, -11042 }, { -4303, -20032, 21914 }, { 1095, -27616, -11669 }, { 22099, -19799, -4430 }, { -7757, -28744, 3691 }, { -21511, -18220, -10261 }, { 6130, -28250, 8021 }, { -16829, 7129, -16699 }, { 15229, -9882, 17461 }, { -15220, -2028, -17353 }, { 6040, 27679, 9868 }, { -10150, 27455, 6573 } },
-    { { 4794, -20080, 21767 }, { -3377, -27720, -10965 }, { -4233, -20188, 21784 }, { 1036, -27651, -11590 }, { 21894, -20092, -4121 }, { -7578, -28804, 3591 }, { -21378, -18573, -9900 }, { 6216, -28208, 8103 }, { -16838, 7145, -16708 }, { 15200, -9778, 17482 }, { -15222, -2205, -17321 }, { 5812, 27684, 9991 }, { -10505, 27292, 6692 } },
-    { { 4733, -20256, 21617 }, { -3309, -27764, -10871 }, { -4169, -20372, 21624 }, { 979, -27690, -11501 }, { 21761, -20286, -3862 }, { -7432, -28843, 3581 }, { -21296, -18859, -9531 }, { 6349, -28130, 8269 }, { -16855, 7149, -16721 }, { 15186, -9650, 17503 }, { -15214, -2399, -17281 }, { 5694, 27687, 10051 }, { -10862, 27150, 6699 } },
-    { { 4686, -20444, 21450 }, { -3263, -27807, -10775 }, { -4128, -20566, 21447 }, { 939, -27728, -11415 }, { 21752, -20327, -3698 }, { -7349, -28847, 3719 }, { -21222, -19101, -9207 }, { 6480, -28059, 8408 }, { -16879, 7127, -16737 }, { 15191, -9510, 17508 }, { -15200, -2570, -17241 }, { 5607, 27695, 10078 }, { -11109, 27049, 6704 } },
-    { { 4647, -20639, 21270 }, { -3232, -27846, -10684 }, { -4110, -20767, 21257 }, { 914, -27762, -11332 }, { 21873, -20213, -3611 }, { -7347, -28809, 4007 }, { -21127, -19325, -8954 }, { 6568, -28019, 8472 }, { -16904, 7080, -16752 }, { 15209, -9363, 17492 }, { -15182, -2733, -17211 }, { 5523, 27700, 10109 }, { -11162, 27012, 6763 } },
-    { { 4597, -20848, 21077 }, { -3204, -27881, -10600 }, { -4136, -20975, 21046 }, { 921, -27799, -11242 }, { 22104, -19970, -3549 }, { -7444, -28732, 4365 }, { -21073, -19453, -8803 }, { 6602, -28003, 8499 }, { -16917, 7017, -16759 }, { 15227, -9208, 17475 }, { -15162, -2920, -17188 }, { 5509, 27685, 10158 }, { -10980, 27062, 6861 } },
-    { { 4520, -21075, 20867 }, { -3167, -27914, -10526 }, { -4219, -21195, 20808 }, { 969, -27841, -11133 }, { 22403, -19653, -3448 }, { -7628, -28629, 4709 }, { -21148, -19406, -8728 }, { 6629, -27972, 8580 }, { -16912, 6943, -16755 }, { 15237, -9040, 17480 }, { -15139, -3130, -17163 }, { 5592, 27659, 10183 }, { -10616, 27183, 6957 } },
-    { { 4415, -21323, 20636 }, { -3115, -27945, -10459 }, { -4342, -21430, 20540 }, { 1044, -27889, -11005 }, { 22730, -19307, -3251 }, { -7877, -28504, 5049 }, { -21336, -19242, -8633 }, { 6773, -27868, 8802 }, { -16885, 6863, -16739 }, { 15238, -8854, 17504 }, { -15111, -3344, -17135 }, { 5688, 27654, 10145 }, { -10228, 27317, 7011 } },
-    { { 4287, -21591, 20383 }, { -3047, -27977, -10391 }, { -4459, -21683, 20247 }, { 1104, -27944, -10858 }, { 23054, -18970, -2940 }, { -8142, -28354, 5453 }, { -21534, -19113, -8424 }, { 7115, -27660, 9181 }, { -16841, 6783, -16717 }, { 15230, -8652, 17530 }, { -15071, -3552, -17120 }, { 5670, 27694, 10045 }, { -9982, 27415, 6984 } },
-    { { 4148, -21874, 20108 }, { -2974, -28014, -10313 }, { -4542, -21951, 19938 }, { 1121, -28007, -10695 }, { 23356, -18656, -2539 }, { -8391, -28182, 5946 }, { -21734, -19020, -8116 }, { 7600, -27359, 9682 }, { -16783, 6707, -16689 }, { 15218, -8439, 17545 }, { -15025, -3766, -17121 }, { 5495, 27788, 9882 }, { -9880, 27483, 6862 } },
-    { { 4006, -22165, 19815 }, { -2904, -28054, -10225 }, { -4602, -22224, 19619 }, { 1107, -28073, -10522 }, { 23626, -18366, -2116 }, { -8605, -28000, 6477 }, { -22038, -18807, -7786 }, { 8091, -27001, 10270 }, { -16714, 6632, -16653 }, { 15208, -8223, 17555 }, { -14992, -4004, -17116 }, { 5244, 27909, 9673 }, { -9800, 27561, 6660 } },
-    { { 3861, -22464, 19506 }, { -2834, -28095, -10131 }, { -4661, -22498, 19291 }, { 1088, -28141, -10340 }, { 23871, -18088, -1731 }, { -8783, -27816, 7008 }, { -22460, -18445, -7439 }, { 8523, -26611, 10919 }, { -16635, 6544, -16607 }, { 15201, -8013, 17568 }, { -14983, -4269, -17091 }, { 5023, 28015, 9484 }, { -9650, 27672, 6415 } },
-    { { 3714, -22766, 19181 }, { -2760, -28139, -10029 }, { -4710, -22770, 18956 }, { 1064, -28207, -10159 }, { 24103, -17807, -1394 }, { -8938, -27619, 7568 }, { -22873, -18110, -6989 }, { 8935, -26177, 11616 }, { -16555, 6431, -16551 }, { 15187, -7805, 17586 }, { -14978, -4543, -17067 }, { 4868, 28085, 9357 }, { -9447, 27806, 6129 } },
-    { { 3587, -23062, 18848 }, { -2691, -28186, -9916 }, { -4720, -23035, 18631 }, { 1016, -28268, -9995 }, { 24335, -17513, -1059 }, { -9092, -27389, 8195 }, { -23169, -17941, -6429 }, { 9349, -25699, 12335 }, { -16487, 6298, -16494 }, { 15163, -7596, 17601 }, { -14946, -4799, -17087 }, { 4727, 28150, 9232 }, { -9213, 27955, 5799 } },
-    { { 3506, -23340, 18519 }, { -2640, -28234, -9791 }, { -4663, -23288, 18329 }, { 934, -28320, -9853 }, { 24565, -17208, -663 }, { -9249, -27125, 8872 }, { -23356, -17886, -5880 }, { 9708, -25200, 13065 }, { -16437, 6166, -16445 }, { 15143, -7386, 17609 }, { -14879, -5021, -17161 }, { 4494, 28267, 8989 }, { -8962, 28106, 5454 } },
-    { { 3465, -23600, 18194 }, { -2602, -28284, -9655 }, { -4537, -23538, 18038 }, { 813, -28370, -9721 }, { 24775, -16916, -199 }, { -9407, -26843, 9538 }, { -23502, -17831, -5451 }, { 9965, -24711, 13786 }, { -16403, 6045, -16416 }, { 15144, -7185, 17604 }, { -14810, -5207, -17254 }, { 4142, 28445, 8588 }, { -8711, 28246, 5127 } },
-    { { 3422, -23863, 17856 }, { -2545, -28336, -9517 }, { -4371, -23810, 17719 }, { 668, -28424, -9573 }, { 24932, -16683, 322 }, { -9570, -26550, 10174 }, { -23642, -17755, -5081 }, { 10140, -24219, 14512 }, { -16370, 5914, -16410 }, { 15170, -6992, 17583 }, { -14772, -5378, -17326 }, { 3795, 28647, 8058 }, { -8465, 28382, 4774 } },
-    { { 3350, -24161, 17465 }, { -2449, -28390, -9381 }, { -4220, -24124, 17327 }, { 542, -28488, -9389 }, { 25023, -16521, 957 }, { -9718, -26220, 10865 }, { -23757, -17734, -4596 }, { 10273, -23649, 15336 }, { -16319, 5726, -16407 }, { 15196, -6770, 17555 }, { -14755, -5589, -17375 }, { 3616, 28847, 7401 }, { -8195, 28547, 4228 } },
-    { { 3252, -24497, 17009 }, { -2329, -28446, -9242 }, { -4129, -24458, 16874 }, { 467, -28555, -9186 }, { 25077, -16375, 1739 }, { -9821, -25836, 11665 }, { -23828, -17798, -3931 }, { 10403, -22946, 16287 }, { -16246, 5470, -16382 }, { 15201, -6495, 17540 }, { -14732, -5868, -17411 }, { 3599, 29030, 6655 }, { -7909, 28734, 3432 } },
-    { { 3150, -24805, 16577 }, { -2216, -28498, -9107 }, { -4075, -24748, 16459 }, { 418, -28612, -9009 }, { 25122, -16201, 2532 }, { -9887, -25461, 12408 }, { -23883, -17864, -3243 }, { 10549, -22215, 17182 }, { -16185, 5246, -16343 }, { 15194, -6241, 17544 }, { -14708, -6149, -17427 }, { 3582, 29173, 6009 }, { -7646, 28888, 2645 } },
-    { { 3066, -25017, 16271 }, { -2124, -28544, -8986 }, { -4005, -24951, 16168 }, { 352, -28652, -8884 }, { 25158, -16024, 3215 }, { -9935, -25163, 12966 }, { -23953, -17866, -2661 }, { 10692, -21589, 17877 }, { -16165, 5153, -16320 }, { 15194, -6071, 17551 }, { -14701, -6369, -17416 }, { 3466, 29279, 5545 }, { -7415, 28995, 2069 } },
-    { { 2998, -25151, 16075 }, { -2046, -28577, -8897 }, { -3907, -25090, 15976 }, { 262, -28676, -8812 }, { 25173, -15858, 3853 }, { -9953, -24880, 13487 }, { -24010, -17867, -2078 }, { 10784, -21038, 18468 }, { -16180, 5156, -16322 }, { 15210, -5940, 17545 }, { -14698, -6576, -17399 }, { 3258, 29393, 5045 }, { -7168, 29091, 1522 } },
-    { { 2928, -25267, 15906 }, { -1965, -28600, -8842 }, { -3813, -25210, 15808 }, { 176, -28687, -8778 }, { 25167, -15681, 4552 }, { -9918, -24502, 14188 }, { -23998, -17954, -1329 }, { 10790, -20459, 19105 }, { -16202, 5152, -16326 }, { 15235, -5767, 17524 }, { -14670, -6848, -17409 }, { 2944, 29544, 4297 }, { -6828, 29203, 749 } },
-    { { 2837, -25396, 15716 }, { -1868, -28611, -8826 }, { -3739, -25334, 15628 }, { 103, -28689, -8770 }, { 25155, -15461, 5308 }, { -9830, -24010, 15062 }, { -23910, -18114, -439 }, { 10715, -19822, 19806 }, { -16203, 5083, -16314 }, { 15252, -5549, 17498 }, { -14621, -7173, -17453 }, { 2481, 29702, 3409 }, { -6368, 29316, -213 } },
-    { { 2726, -25532, 15514 }, { -1758, -28612, -8848 }, { -3670, -25453, 15449 }, { 23, -28683, -8792 }, { 25150, -15191, 6057 }, { -9717, -23469, 15962 }, { -23797, -18262, 438 }, { 10601, -19146, 20520 }, { -16179, 4969, -16283 }, { 15257, -5333, 17479 }, { -14581, -7501, -17493 }, { 1910, 29825, 2608 }, { -5834, 29404, -1161 } },
-    { { 2614, -25660, 15321 }, { -1657, -28602, -8899 }, { -3593, -25567, 15278 }, { -75, -28667, -8841 }, { 25142, -14895, 6782 }, { -9617, -22921, 16797 }, { -23724, -18321, 1237 }, { 10492, -18437, 21213 }, { -16154, 4845, -16255 }, { 15265, -5137, 17469 }, { -14576, -7820, -17496 }, { 1372, 29904, 1965 }, { -5308, 29458, -2008 } },
-    { { 2532, -25778, 15136 }, { -1593, -28587, -8958 }, { -3531, -25682, 15099 }, { -165, -28648, -8902 }, { 25114, -14606, 7479 }, { -9539, -22375, 17560 }, { -23699, -18284, 2006 }, { 10398, -17719, 21861 }, { -16146, 4729, -16247 }, { 15284, -4955, 17459 }, { -14587, -8137, -17480 }, { 978, 29951, 1406 }, { -4862, 29472, -2790 } },
-    { { 2497, -25886, 14956 }, { -1577, -28574, -9004 }, { -3497, -25792, 14918 }, { -221, -28631, -8955 }, { 25072, -14338, 8114 }, { -9464, -21848, 18251 }, { -23677, -18213, 2780 }, { 10309, -17049, 22429 }, { -16154, 4640, -16251 }, { 15306, -4792, 17448 }, { -14590, -8435, -17481 }, { 723, 29979, 849 }, { -4528, 29445, -3537 } },
-    { { 2497, -25979, 14795 }, { -1592, -28560, -9044 }, { -3471, -25888, 14756 }, { -260, -28617, -9000 }, { 25023, -14093, 8673 }, { -9386, -21354, 18866 }, { -23628, -18144, 3534 }, { 10184, -16454, 22925 }, { -16159, 4589, -16257 }, { 15321, -4660, 17429 }, { -14589, -8686, -17511 }, { 550, 29994, 226 }, { -4244, 29390, -4267 } },
-    { { 2508, -26049, 14669 }, { -1605, -28542, -9099 }, { -3425, -25970, 14622 }, { -302, -28604, -9041 }, { 24968, -13870, 9177 }, { -9325, -20885, 19413 }, { -23578, -18062, 4223 }, { 9983, -15894, 23403 }, { -16151, 4570, -16270 }, { 15329, -4557, 17397 }, { -14593, -8888, -17559 }, { 444, 29992, -558 }, { -3908, 29319, -5010 } },
-    { { 2513, -26097, 14581 }, { -1603, -28518, -9173 }, { -3382, -26037, 14513 }, { -337, -28591, -9079 }, { 24911, -13643, 9660 }, { -9289, -20430, 19908 }, { -23548, -17948, 4832 }, { 9719, -15336, 23882 }, { -16137, 4572, -16291 }, { 15342, -4481, 17353 }, { -14595, -9054, -17610 }, { 402, 29960, -1487 }, { -3517, 29231, -5761 } },
-    { { 2510, -26124, 14534 }, { -1601, -28491, -9259 }, { -3379, -26078, 14440 }, { -337, -28576, -9127 }, { 24871, -13386, 10112 }, { -9268, -19973, 20376 }, { -23530, -17826, 5346 }, { 9436, -14793, 24334 }, { -16125, 4588, -16311 }, { 15359, -4436, 17307 }, { -14582, -9195, -17660 }, { 456, 29898, -2433 }, { -3175, 29116, -6495 } },
-    { { 2528, -26123, 14533 }, { -1635, -28459, -9348 }, { -3426, -26083, 14421 }, { -301, -28554, -9196 }, { 24859, -13115, 10491 }, { -9256, -19482, 20851 }, { -23493, -17749, 5750 }, { 9160, -14292, 24735 }, { -16123, 4617, -16324 }, { 15376, -4427, 17263 }, { -14570, -9306, -17706 }, { 644, 29813, -3279 }, { -2977, 28968, -7210 } },
-    { { 2601, -26090, 14579 }, { -1732, -28424, -9437 }, { -3490, -26049, 14466 }, { -254, -28523, -9292 }, { 24857, -12903, 10754 }, { -9248, -18943, 21346 }, { -23397, -17800, 5978 }, { 8858, -13862, 25088 }, { -16129, 4652, -16329 }, { 15383, -4456, 17217 }, { -14594, -9367, -17732 }, { 948, 29713, -4028 }, { -2955, 28790, -7900 } },
-    { { 2716, -26034, 14657 }, { -1867, -28383, -9536 }, { -3514, -25983, 14578 }, { -244, -28478, -9431 }, { 24840, -12785, 10932 }, { -9218, -18398, 21830 }, { -23200, -18066, 5947 }, { 8477, -13503, 25413 }, { -16137, 4678, -16318 }, { 15368, -4515, 17185 }, { -14652, -9359, -17723 }, { 1268, 29592, -4763 }, { -3108, 28600, -8506 } },
-    { { 2840, -25970, 14748 }, { -2001, -28335, -9650 }, { -3463, -25894, 14747 }, { -304, -28411, -9628 }, { 24815, -12703, 11083 }, { -9106, -17923, 22268 }, { -22852, -18608, 5615 }, { 8006, -13195, 25726 }, { -16141, 4686, -16280 }, { 15331, -4589, 17197 }, { -14710, -9282, -17669 }, { 1488, 29449, -5527 }, { -3493, 28424, -8938 } },
-    { { 2967, -25886, 14870 }, { -2130, -28281, -9780 }, { -3367, -25783, 14962 }, { -404, -28324, -9880 }, { 24817, -12610, 11184 }, { -8868, -17544, 22662 }, { -22369, -19325, 5117 }, { 7528, -12935, 26000 }, { -16166, 4693, -16233 }, { 15303, -4675, 17244 }, { -14767, -9169, -17571 }, { 1578, 29290, -6293 }, { -4096, 28279, -9139 } },
-    { { 3119, -25739, 15092 }, { -2276, -28212, -9946 }, { -3273, -25635, 15235 }, { -493, -28220, -10169 }, { 24858, -12564, 11145 }, { -8548, -17201, 23044 }, { -21869, -19999, 4670 }, { 7136, -12758, 26198 }, { -16237, 4734, -16229 }, { 15325, -4781, 17265 }, { -14862, -9061, -17454 }, { 1615, 29122, -7022 }, { -4768, 28179, -9120 } },
-    { { 3299, -25496, 15461 }, { -2457, -28112, -10181 }, { -3200, -25437, 15580 }, { -551, -28104, -10481 }, { 24901, -12638, 10964 }, { -8242, -16848, 23414 }, { -21483, -20469, 4413 }, { 6829, -12694, 26310 }, { -16336, 4829, -16291 }, { 15390, -4910, 17226 }, { -14989, -8977, -17364 }, { 1752, 28958, -7638 }, { -5319, 28133, -8957 } },
-    { { 3481, -25175, 15941 }, { -2688, -27974, -10499 }, { -3137, -25175, 16012 }, { -559, -27972, -10829 }, { 24928, -12775, 10743 }, { -8002, -16524, 23726 }, { -21242, -20740, 4312 }, { 6559, -12712, 26370 }, { -16412, 4951, -16379 }, { 15443, -5048, 17170 }, { -15085, -8898, -17323 }, { 2063, 28835, -8016 }, { -5729, 28106, -8790 } },
-    { { 3645, -24862, 16389 }, { -2899, -27825, -10835 }, { -3115, -24889, 16457 }, { -556, -27835, -11176 }, { 24978, -12863, 10519 }, { -7816, -16286, 23951 }, { -21129, -20861, 4285 }, { 6346, -12708, 26424 }, { -16441, 5058, -16436 }, { 15448, -5175, 17158 }, { -15116, -8795, -17306 }, { 2459, 28786, -8082 }, { -6157, 28012, -8800 } },
-    { { 3779, -24565, 16801 }, { -3030, -27676, -11175 }, { -3115, -24609, 16872 }, { -523, -27692, -11527 }, { 25096, -12895, 10194 }, { -7676, -16076, 24138 }, { -21156, -20825, 4331 }, { 6302, -12567, 26502 }, { -16442, 5131, -16457 }, { 15421, -5289, 17181 }, { -15129, -8662, -17284 }, { 2792, 28792, -7950 }, { -6860, 27762, -9066 } },
-    { { 3835, -24277, 17203 }, { -3097, -27523, -11528 }, { -3126, -24330, 17271 }, { -485, -27543, -11880 }, { 25254, -12956, 9714 }, { -7600, -15742, 24381 }, { -21262, -20677, 4514 }, { 6528, -12232, 26604 }, { -16445, 5183, -16471 }, { 15394, -5395, 17198 }, { -15171, -8530, -17258 }, { 3045, 28799, -7834 }, { -8082, 27302, -9448 } },
-    { { 3858, -23994, 17590 }, { -3125, -27376, -11865 }, { -3117, -24060, 17646 }, { -462, -27394, -12222 }, { 25382, -13070, 9216 }, { -7604, -15197, 24723 }, { -21290, -20579, 4822 }, { 6970, -11742, 26712 }, { -16464, 5225, -16492 }, { 15377, -5493, 17192 }, { -15234, -8429, -17227 }, { 3307, 28770, -7831 }, { -9709, 26660, -9746 } },
-    { { 3914, -23748, 17908 }, { -3166, -27253, -12134 }, { -3078, -23831, 17962 }, { -450, -27255, -12528 }, { 25427, -13182, 8927 }, { -7695, -14508, 25106 }, { -21149, -20633, 5196 }, { 7449, -11181, 26823 }, { -16505, 5256, -16514 }, { 15367, -5574, 17181 }, { -15295, -8361, -17175 }, { 3601, 28720, -7887 }, { -11187, 25977, -10002 } },
-    { { 4021, -23577, 18110 }, { -3242, -27164, -12312 }, { -3032, -23672, 18178 }, { -428, -27141, -12774 }, { 25403, -13217, 8945 }, { -7850, -13844, 25431 }, { -20942, -20736, 5608 }, { 7810, -10626, 26946 }, { -16556, 5277, -16529 }, { 15360, -5627, 17176 }, { -15341, -8307, -17097 }, { 3851, 28677, -7925 }, { -11973, 25460, -10413 } },
-    { { 4145, -23508, 18172 }, { -3327, -27110, -12409 }, { -2998, -23608, 18267 }, { -393, -27062, -12941 }, { 25345, -13124, 9239 }, { -8017, -13332, 25651 }, { -20794, -20745, 6105 }, { 8041, -10116, 27074 }, { -16598, 5285, -16533 }, { 15349, -5644, 17181 }, { -15369, -8263, -17018 }, { 3958, 28660, -7934 }, { -11959, 25244, -10943 } },
-    { { 4226, -23564, 18079 }, { -3370, -27099, -12421 }, { -2959, -23662, 18204 }, { -367, -27033, -13004 }, { 25274, -12905, 9731 }, { -8139, -12977, 25794 }, { -20714, -20634, 6719 }, { 8228, -9679, 27177 }, { -16621, 5283, -16528 }, { 15336, -5626, 17194 }, { -15379, -8251, -16961 }, { 3877, 28664, -7959 }, { -11477, 25313, -11294 } },
-    { { 4220, -23757, 17827 }, { -3328, -27144, -12334 }, { -2904, -23850, 17965 }, { -367, -27063, -12940 }, { 25160, -12581, 10427 }, { -8212, -12725, 25897 }, { -20663, -20429, 7464 }, { 8418, -9349, 27235 }, { -16635, 5279, -16523 }, { 15331, -5581, 17210 }, { -15382, -8293, -16931 }, { 3583, 28668, -8081 }, { -10826, 25600, -11288 } },
-    { { 4118, -24072, 17424 }, { -3189, -27248, -12141 }, { -2849, -24164, 17550 }, { -376, -27158, -12739 }, { 24952, -12192, 11347 }, { -8277, -12501, 25985 }, { -20617, -20130, 8349 }, { 8580, -9122, 27261 }, { -16647, 5286, -16527 }, { 15339, -5526, 17217 }, { -15387, -8385, -16917 }, { 3092, 28649, -8346 }, { -10114, 25988, -11061 } },
-    { { 3969, -24470, 16895 }, { -2999, -27395, -11854 }, { -2815, -24562, 16994 }, { -374, -27307, -12416 }, { 24622, -11751, 12477 }, { -8362, -12233, 26085 }, { -20550, -19730, 9403 }, { 8658, -8936, 27298 }, { -16650, 5307, -16538 }, { 15350, -5470, 17209 }, { -15416, -8513, -16900 }, { 2428, 28603, -8715 }, { -9346, 26344, -10893 } },
-    { { 3841, -24910, 16271 }, { -2815, -27573, -11480 }, { -2791, -25002, 16343 }, { -357, -27492, -12002 }, { 24180, -11264, 13727 }, { -8457, -11868, 26223 }, { -20420, -19238, 10628 }, { 8652, -8722, 27369 }, { -16646, 5341, -16551 }, { 15360, -5421, 17188 }, { -15504, -8660, -16851 }, { 1655, 28549, -9068 }, { -8538, 26592, -10951 } },
-    { { 3755, -25339, 15615 }, { -2590, -27772, -11046 }, { -2751, -25455, 15635 }, { -339, -27693, -11532 }, { 23656, -10738, 15003 }, { -8542, -11419, 26394 }, { -20214, -18662, 11964 }, { 8586, -8481, 27466 }, { -16646, 5388, -16564 }, { 15369, -5385, 17157 }, { -15646, -8808, -16768 }, { 884, 28502, -9320 }, { -7672, 26758, -11186 } },
-    { { 3596, -25757, 14954 }, { -2307, -27968, -10606 }, { -2680, -25894, 14911 }, { -350, -27890, -11046 }, { 23069, -10189, 16248 }, { -8603, -10964, 26567 }, { -19962, -18021, 13295 }, { 8450, -8268, 27572 }, { -16650, 5447, -16578 }, { 15369, -5366, 17124 }, { -15774, -8934, -16691 }, { 234, 28464, -9473 }, { -6699, 26912, -11439 } },
-    { { 3356, -26153, 14310 }, { -1962, -28149, -10186 }, { -2596, -26282, 14231 }, { -430, -28073, -10570 }, { 22439, -9647, 17420 }, { -8615, -10564, 26724 }, { -19683, -17355, 14539 }, { 8244, -8108, 27682 }, { -16648, 5511, -16588 }, { 15352, -5363, 17095 }, { -15833, -9035, -16654 }, { -293, 28419, -9607 }, { -5677, 27070, -11617 } },
-    { { 3088, -26529, 13664 }, { -1598, -28321, -9765 }, { -2462, -26642, 13569 }, { -555, -28239, -10112 }, { 21781, -9139, 18495 }, { -8558, -10222, 26875 }, { -19346, -16706, 15705 }, { 8041, -7977, 27780 }, { -16645, 5570, -16590 }, { 15337, -5372, 17071 }, { -15848, -9122, -16640 }, { -831, 28342, -9801 }, { -4792, 27183, -11752 } },
-    { { 2821, -26868, 13045 }, { -1274, -28476, -9355 }, { -2300, -26981, 12912 }, { -734, -28393, -9658 }, { 21079, -8656, 19513 }, { -8444, -9895, 27033 }, { -18926, -16064, 16845 }, { 7881, -7830, 27867 }, { -16643, 5626, -16584 }, { 15336, -5392, 17052 }, { -15859, -9205, -16634 }, { -1432, 28221, -10076 }, { -4126, 27224, -11910 } },
-    { { 2576, -27165, 12467 }, { -1000, -28609, -8975 }, { -2138, -27290, 12275 }, { -942, -28533, -9219 }, { 20293, -8166, 20531 }, { -8300, -9544, 27203 }, { -18439, -15371, 17993 }, { 7719, -7651, 27962 }, { -16636, 5689, -16574 }, { 15345, -5419, 17037 }, { -15862, -9284, -16650 }, { -2010, 28079, -10369 }, { -3545, 27225, -12092 } },
-    { { 2371, -27420, 11938 }, { -774, -28719, -8638 }, { -1985, -27552, 11702 }, { -1128, -28647, -8837 }, { 19445, -7649, 21526 }, { -8136, -9164, 27383 }, { -17918, -14587, 19136 }, { 7526, -7442, 28071 }, { -16629, 5759, -16568 }, { 15362, -5446, 17023 }, { -15852, -9357, -16687 }, { -2504, 27962, -10577 }, { -2836, 27224, -12280 } },
-    { { 2213, -27631, 11474 }, { -597, -28807, -8356 }, { -1843, -27764, 11214 }, { -1272, -28733, -8530 }, { 18613, -7126, 22422 }, { -7935, -8776, 27568 }, { -17390, -13731, 20225 }, { 7322, -7195, 28189 }, { -16629, 5832, -16570 }, { 15389, -5470, 17009 }, { -15834, -9422, -16727 }, { -2951, 27889, -10653 }, { -1950, 27218, -12466 } },
-    { { 2085, -27804, 11073 }, { -452, -28876, -8123 }, { -1714, -27940, 10789 }, { -1391, -28804, -8269 }, { 17850, -6635, 23181 }, { -7699, -8402, 27751 }, { -16872, -12875, 21203 }, { 7118, -6910, 28312 }, { -16632, 5901, -16577 }, { 15421, -5499, 16995 }, { -15823, -9478, -16754 }, { -3432, 27824, -10680 }, { -1103, 27203, -12601 } },
-    { { 1949, -27948, 10729 }, { -306, -28935, -7916 }, { -1589, -28090, 10412 }, { -1497, -28868, -8023 }, { 17139, -6188, 23832 }, { -7450, -8041, 27926 }, { -16354, -12097, 22050 }, { 6890, -6621, 28437 }, { -16633, 5964, -16585 }, { 15447, -5544, 16985 }, { -15833, -9523, -16756 }, { -3963, 27721, -10764 }, { -576, 27212, -12617 } },
-    { { 1725, -28027, 10560 }, { -200, -28965, -7810 }, { -1442, -28197, 10141 }, { -1561, -28918, -7831 }, { 16424, -5771, 24432 }, { -7207, -7672, 28093 }, { -15795, -11408, 22812 }, { 6626, -6384, 28554 }, { -16628, 6023, -16592 }, { 15462, -5615, 16976 }, { -15873, -9557, -16730 }, { -4430, 27600, -10892 }, { -382, 27250, -12541 } },
-    { { 1452, -28093, 10424 }, { -67, -29000, -7682 }, { -1276, -28267, 9968 }, { -1565, -28961, -7669 }, { 15685, -5400, 24997 }, { -6958, -7285, 28258 }, { -15165, -10757, 23544 }, { 6361, -6205, 28654 }, { -16617, 6086, -16599 }, { 15466, -5720, 16969 }, { -15928, -9572, -16690 }, { -4685, 27537, -10943 }, { -273, 27291, -12455 } },
-    { { 1167, -28151, 10302 }, { 56, -29048, -7496 }, { -1126, -28313, 9855 }, { -1505, -29012, -7486 }, { 14941, -5086, 25512 }, { -6686, -6903, 28419 }, { -14483, -10088, 24258 }, { 6118, -6009, 28748 }, { -16598, 6168, -16603 }, { 15466, -5861, 16967 }, { -15979, -9564, -16655 }, { -4752, 27552, -10877 }, { -51, 27312, -12411 } },
-    { { 912, -28203, 10187 }, { 134, -29112, -7244 }, { -1094, -28309, 9869 }, { -1532, -29066, -7267 }, { 14191, -4768, 25998 }, { -6409, -6556, 28565 }, { -13785, -9372, 24943 }, { 5866, -5733, 28857 }, { -16576, 6275, -16600 }, { 15462, -6032, 16975 }, { -16015, -9543, -16625 }, { -4896, 27542, -10837 }, { 259, 27324, -12384 } },
-    { { 735, -28237, 10106 }, { 195, -29182, -6955 }, { -1030, -28304, 9891 }, { -1621, -29125, -7009 }, { 13379, -4355, 26496 }, { -6137, -6252, 28692 }, { -13074, -8594, 25597 }, { 5616, -5423, 28966 }, { -16559, 6404, -16597 }, { 15469, -6226, 16985 }, { -16043, -9515, -16598 }, { -5382, 27397, -10975 }, { 619, 27317, -12386 } },
-    { { 640, -28245, 10091 }, { 266, -29244, -6687 }, { -911, -28301, 9911 }, { -1794, -29178, -6739 }, { 12482, -3860, 27005 }, { -5840, -5974, 28813 }, { -12322, -7766, 26227 }, { 5419, -5178, 29049 }, { -16544, 6542, -16596 }, { 15501, -6430, 16990 }, { -16062, -9468, -16575 }, { -6110, 27145, -11217 }, { 1084, 27241, -12521 } },
-    { { 560, -28248, 10086 }, { 291, -29297, -6448 }, { -807, -28291, 9947 }, { -1978, -29221, -6498 }, { 11587, -3384, 27464 }, { -5521, -5699, 28932 }, { -11520, -6929, 26819 }, { 5231, -5015, 29112 }, { -16525, 6673, -16592 }, { 15566, -6632, 16992 }, { -16066, -9381, -16557 }, { -6803, 26929, -11338 }, { 1632, 27036, -12899 } },
-    { { 504, -28245, 10097 }, { 280, -29342, -6244 }, { -792, -28265, 10022 }, { -2087, -29256, -6303 }, { 10810, -2988, 27825 }, { -5244, -5410, 29038 }, { -10665, -6123, 27364 }, { 4954, -4834, 29191 }, { -16503, 6795, -16581 }, { 15651, -6823, 16999 }, { -16053, -9251, -16547 }, { -7320, 26847, -11210 }, { 2058, 26713, -13498 } },
-    { { 485, -28232, 10134 }, { 248, -29378, -6073 }, { -855, -28220, 10143 }, { -2113, -29284, -6162 }, { 10138, -2631, 28112 }, { -4978, -5068, 29147 }, { -9768, -5355, 27855 }, { 4561, -4555, 29299 }, { -16491, 6915, -16574 }, { 15741, -6998, 17009 }, { -16023, -9088, -16547 }, { -7663, 26888, -10878 }, { 2153, 26351, -14177 } },
-    { { 499, -28212, 10190 }, { 209, -29405, -5943 }, { -916, -28168, 10282 }, { -2111, -29303, -6073 }, { 9403, -2263, 28398 }, { -4588, -4630, 29283 }, { -8883, -4635, 28277 }, { 4121, -4184, 29420 }, { -16498, 7032, -16577 }, { 15832, -7151, 17016 }, { -15983, -8917, -16562 }, { -7886, 27023, -10371 }, { 1923, 26048, -14758 } },
-    { { 528, -28199, 10224 }, { 163, -29424, -5850 }, { -934, -28130, 10385 }, { -2122, -29312, -6023 }, { 8523, -1920, 28700 }, { -4019, -4134, 29441 }, { -8095, -4022, 28606 }, { 3704, -3808, 29526 }, { -16515, 7142, -16588 }, { 15921, -7274, 17018 }, { -15941, -8751, -16590 }, { -8112, 27250, -9572 }, { 1575, 25860, -15125 } },
-    { { 537, -28212, 10187 }, { 123, -29438, -5777 }, { -949, -28116, 10420 }, { -2133, -29319, -5987 }, { 7691, -1667, 28949 }, { -3474, -3711, 29566 }, { -7449, -3589, 28838 }, { 3377, -3528, 29600 }, { -16519, 7240, -16591 }, { 15990, -7374, 17022 }, { -15907, -8591, -16624 }, { -8498, 27473, -8546 }, { 1363, 25772, -15295 } },
-    { { 518, -28254, 10073 }, { 94, -29451, -5711 }, { -1006, -28125, 10392 }, { -2115, -29327, -5954 }, { 7201, -1513, 29084 }, { -3220, -3460, 29625 }, { -6967, -3359, 28986 }, { 3208, -3396, 29634 }, { -16500, 7323, -16576 }, { 16021, -7457, 17034 }, { -15879, -8441, -16656 }, { -9027, 27569, -7647 }, { 1344, 25747, -15339 } },
-    { { 506, -28303, 9935 }, { 62, -29461, -5663 }, { -1095, -28142, 10337 }, { -2071, -29334, -5934 }, { 7111, -1424, 29110 }, { -3300, -3362, 29628 }, { -6630, -3271, 29075 }, { 3209, -3373, 29637 }, { -16475, 7387, -16554 }, { 16015, -7523, 17050 }, { -15847, -8311, -16690 }, { -9456, 27550, -7180 }, { 1369, 25753, -15326 } },
-    { { 524, -28333, 9846 }, { 19, -29462, -5657 }, { -1179, -28156, 10289 }, { -2018, -29337, -5939 }, { 7213, -1384, 29087 }, { -3523, -3333, 29605 }, { -6395, -3256, 29129 }, { 3330, -3408, 29619 }, { -16459, 7437, -16543 }, { 15985, -7570, 17060 }, { -15809, -8206, -16731 }, { -9572, 27530, -7104 }, { 1328, 25793, -15262 } },
-    { { 556, -28331, 9850 }, { -26, -29452, -5709 }, { -1238, -28156, 10282 }, { -1967, -29333, -5973 }, { 7264, -1373, 29075 }, { -3688, -3298, 29589 }, { -6185, -3270, 29173 }, { 3477, -3468, 29595 }, { -16457, 7472, -16552 }, { 15944, -7598, 17057 }, { -15779, -8127, -16770 }, { -9400, 27569, -7181 }, { 1254, 25872, -15135 } },
-    { { 580, -28302, 9934 }, { -59, -29435, -5795 }, { -1272, -28138, 10328 }, { -1919, -29326, -6027 }, { 7215, -1364, 29087 }, { -3772, -3251, 29584 }, { -5942, -3314, 29218 }, { 3592, -3557, 29571 }, { -16464, 7495, -16575 }, { 15898, -7611, 17044 }, { -15767, -8077, -16796 }, { -9156, 27629, -7268 }, { 1201, 25977, -14959 } },
-    { { 597, -28266, 10035 }, { -80, -29423, -5855 }, { -1292, -28111, 10398 }, { -1879, -29319, -6070 }, { 7124, -1350, 29111 }, { -3823, -3224, 29580 }, { -5663, -3390, 29265 }, { 3673, -3678, 29546 }, { -16478, 7508, -16597 }, { 15850, -7615, 17032 }, { -15769, -8053, -16808 }, { -9009, 27654, -7355 }, { 1140, 26079, -14784 } },
-    { { 611, -28242, 10099 }, { -98, -29423, -5855 }, { -1313, -28089, 10454 }, { -1858, -29319, -6077 }, { 6991, -1352, 29143 }, { -3829, -3226, 29579 }, { -5392, -3465, 29307 }, { 3766, -3797, 29519 }, { -16491, 7511, -16601 }, { 15805, -7613, 17029 }, { -15764, -8044, -16815 }, { -8974, 27642, -7443 }, { 990, 26158, -14655 } },
-    { { 613, -28236, 10118 }, { -116, -29432, -5807 }, { -1346, -28074, 10489 }, { -1860, -29326, -6046 }, { 6742, -1383, 29200 }, { -3723, -3236, 29592 }, { -5173, -3515, 29341 }, { 3904, -3886, 29490 }, { -16486, 7499, -16580 }, { 15760, -7601, 17041 }, { -15746, -8040, -16820 }, { -9025, 27611, -7496 }, { 860, 26218, -14556 } },
-    { { 595, -28234, 10123 }, { -130, -29444, -5748 }, { -1388, -28059, 10526 }, { -1871, -29336, -5992 }, { 6363, -1424, 29283 }, { -3524, -3226, 29617 }, { -5022, -3548, 29363 }, { 4070, -3947, 29459 }, { -16453, 7471, -16542 }, { 15715, -7575, 17059 }, { -15723, -8042, -16819 }, { -9161, 27566, -7495 }, { 983, 26277, -14441 } },
-    { { 562, -28226, 10147 }, { -141, -29453, -5702 }, { -1434, -28033, 10586 }, { -1872, -29347, -5936 }, { 5944, -1434, 29370 }, { -3361, -3190, 29640 }, { -4936, -3554, 29377 }, { 4245, -3971, 29432 }, { -16404, 7429, -16503 }, { 15672, -7529, 17071 }, { -15702, -8066, -16809 }, { -9387, 27500, -7459 }, { 1371, 26344, -14287 } },
-    { { 527, -28209, 10196 }, { -155, -29460, -5664 }, { -1481, -28003, 10660 }, { -1854, -29359, -5882 }, { 5558, -1408, 29447 }, { -3338, -3161, 29646 }, { -4890, -3518, 29389 }, { 4433, -3962, 29405 }, { -16362, 7379, -16479 }, { 15638, -7465, 17071 }, { -15683, -8116, -16798 }, { -9665, 27420, -7397 }, { 1859, 26423, -14084 } },
-    { { 499, -28187, 10259 }, { -171, -29469, -5615 }, { -1518, -27972, 10736 }, { -1831, -29372, -5823 }, { 5237, -1363, 29508 }, { -3476, -3173, 29628 }, { -4864, -3451, 29401 }, { 4636, -3939, 29377 }, { -16341, 7328, -16475 }, { 15611, -7384, 17058 }, { -15657, -8189, -16802 }, { -9982, 27332, -7303 }, { 2376, 26522, -13818 } },
-    { { 485, -28167, 10315 }, { -187, -29484, -5538 }, { -1539, -27946, 10801 }, { -1813, -29389, -5746 }, { 4982, -1313, 29554 }, { -3714, -3231, 29593 }, { -4852, -3376, 29412 }, { 4864, -3908, 29344 }, { -16337, 7271, -16485 }, { 15585, -7286, 17039 }, { -15620, -8291, -16829 }, { -10382, 27214, -7184 }, { 2901, 26648, -13470 } },
-    { { 494, -28152, 10354 }, { -211, -29503, -5433 }, { -1556, -27930, 10838 }, { -1802, -29410, -5641 }, { 4787, -1261, 29589 }, { -3974, -3312, 29551 }, { -4861, -3309, 29418 }, { 5117, -3854, 29308 }, { -16341, 7199, -16497 }, { 15557, -7168, 17019 }, { -15580, -8419, -16865 }, { -10888, 27048, -7061 }, { 3346, 26804, -13051 } },
-    { { 527, -28139, 10389 }, { -254, -29524, -5315 }, { -1573, -27929, 10840 }, { -1797, -29435, -5508 }, { 4645, -1239, 29612 }, { -4226, -3418, 29504 }, { -4902, -3277, 29415 }, { 5388, -3772, 29270 }, { -16346, 7114, -16508 }, { 15530, -7035, 17004 }, { -15550, -8565, -16892 }, { -11423, 26855, -6949 }, { 3602, 26983, -12608 } },
-    { { 573, -28120, 10437 }, { -306, -29545, -5196 }, { -1573, -27936, 10821 }, { -1803, -29463, -5356 }, { 4537, -1270, 29628 }, { -4470, -3553, 29452 }, { -4978, -3300, 29400 }, { 5655, -3676, 29232 }, { -16354, 7027, -16520 }, { 15505, -6896, 16986 }, { -15528, -8716, -16913 }, { -11824, 26704, -6861 }, { 3704, 27147, -12220 } },
-    { { 619, -28095, 10501 }, { -348, -29564, -5085 }, { -1541, -27944, 10806 }, { -1818, -29488, -5208 }, { 4453, -1349, 29637 }, { -4716, -3706, 29394 }, { -5074, -3370, 29375 }, { 5899, -3579, 29196 }, { -16369, 6935, -16541 }, { 15478, -6752, 16962 }, { -15494, -8876, -16953 }, { -11945, 26661, -6820 }, { 3770, 27248, -11972 } },
-    { { 680, -28057, 10599 }, { -361, -29578, -5003 }, { -1496, -27944, 10812 }, { -1839, -29508, -5087 }, { 4403, -1464, 29639 }, { -4954, -3877, 29333 }, { -5157, -3459, 29350 }, { 6119, -3494, 29161 }, { -16392, 6835, -16568 }, { 15448, -6603, 16935 }, { -15435, -9056, -17028 }, { -11730, 26745, -6863 }, { 3894, 27264, -11897 } },
-    { { 742, -28015, 10706 }, { -368, -29587, -4945 }, { -1478, -27939, 10827 }, { -1851, -29524, -4991 }, { 4405, -1631, 29630 }, { -5160, -4081, 29270 }, { -5212, -3539, 29331 }, { 6321, -3441, 29124 }, { -16416, 6728, -16591 }, { 15422, -6453, 16914 }, { -15364, -9252, -17126 }, { -11250, 26908, -7027 }, { 4077, 27218, -11940 } },
-    { { 784, -27982, 10788 }, { -385, -29595, -4898 }, { -1508, -27940, 10821 }, { -1837, -29539, -4905 }, { 4484, -1856, 29605 }, { -5312, -4326, 29207 }, { -5268, -3590, 29315 }, { 6479, -3412, 29093 }, { -16433, 6614, -16607 }, { 15417, -6301, 16900 }, { -15310, -9448, -17211 }, { -10628, 27078, -7336 }, { 4252, 27148, -12037 } },
-    { { 804, -27966, 10830 }, { -397, -29603, -4851 }, { -1570, -27955, 10774 }, { -1800, -29557, -4812 }, { 4639, -2101, 29565 }, { -5415, -4590, 29148 }, { -5385, -3608, 29291 }, { 6565, -3361, 29079 }, { -16438, 6491, -16611 }, { 15441, -6142, 16893 }, { -15284, -9635, -17259 }, { -10028, 27194, -7741 }, { 4343, 27085, -12146 } },
-    { { 811, -27964, 10834 }, { -390, -29610, -4808 }, { -1638, -27984, 10686 }, { -1762, -29576, -4708 }, { 4847, -2329, 29514 }, { -5493, -4855, 29091 }, { -5577, -3635, 29252 }, { 6566, -3265, 29090 }, { -16427, 6359, -16607 }, { 15472, -5971, 16890 }, { -15261, -9813, -17284 }, { -9538, 27252, -8145 }, { 4324, 27042, -12249 } },
-    { { 819, -27972, 10812 }, { -370, -29615, -4774 }, { -1699, -28025, 10569 }, { -1738, -29594, -4602 }, { 5080, -2549, 29457 }, { -5556, -5120, 29033 }, { -5789, -3725, 29200 }, { 6525, -3149, 29112 }, { -16405, 6220, -16598 }, { 15482, -5788, 16889 }, { -15212, -9984, -17317 }, { -9159, 27287, -8457 }, { 4213, 27017, -12343 } },
-    { { 841, -27988, 10770 }, { -353, -29620, -4747 }, { -1748, -28075, 10427 }, { -1722, -29609, -4507 }, { 5352, -2803, 29385 }, { -5590, -5398, 28976 }, { -5972, -3882, 29142 }, { 6510, -3054, 29126 }, { -16388, 6074, -16592 }, { 15463, -5594, 16889 }, { -15144, -10155, -17362 }, { -8850, 27323, -8667 }, { 4040, 27000, -12437 } },
-    { { 876, -28013, 10702 }, { -346, -29623, -4727 }, { -1789, -28136, 10255 }, { -1709, -29621, -4435 }, { 5704, -3128, 29286 }, { -5567, -5702, 28922 }, { -6146, -4095, 29077 }, { 6516, -3020, 29128 }, { -16386, 5914, -16585 }, { 15439, -5380, 16891 }, { -15094, -10344, -17395 }, { -8587, 27359, -8819 }, { 3828, 26988, -12530 } },
-    { { 912, -28046, 10611 }, { -343, -29624, -4723 }, { -1852, -28194, 10083 }, { -1709, -29628, -4389 }, { 6131, -3524, 29155 }, { -5495, -6046, 28866 }, { -6353, -4360, 28994 }, { 6487, -3063, 29130 }, { -16391, 5740, -16577 }, { 15436, -5146, 16895 }, { -15082, -10575, -17398 }, { -8340, 27391, -8955 }, { 3593, 26979, -12619 } },
-    { { 939, -28080, 10518 }, { -336, -29621, -4744 }, { -1956, -28237, 9942 }, { -1727, -29630, -4368 }, { 6578, -3953, 29002 }, { -5399, -6451, 28796 }, { -6589, -4684, 28890 }, { 6411, -3181, 29134 }, { -16393, 5560, -16565 }, { 15458, -4895, 16897 }, { -15094, -10860, -17379 }, { -8102, 27423, -9074 }, { 3364, 26959, -12723 } },
-    { { 950, -28116, 10422 }, { -314, -29615, -4780 }, { -2056, -28279, 9801 }, { -1732, -29632, -4353 }, { 6989, -4381, 28844 }, { -5279, -6913, 28711 }, { -6829, -5059, 28771 }, { 6313, -3350, 29136 }, { -16383, 5380, -16553 }, { 15492, -4634, 16894 }, { -15096, -11187, -17365 }, { -7884, 27467, -9133 }, { 3174, 26914, -12866 } },
-    { { 959, -28159, 10303 }, { -276, -29610, -4814 }, { -2151, -28328, 9637 }, { -1735, -29637, -4319 }, { 7384, -4807, 28677 }, { -5101, -7384, 28626 }, { -7118, -5479, 28624 }, { 6171, -3539, 29144 }, { -16362, 5201, -16545 }, { 15516, -4363, 16885 }, { -15052, -11525, -17394 }, { -7689, 27538, -9085 }, { 3052, 26861, -13007 } },
-    { { 991, -28211, 10157 }, { -238, -29605, -4846 }, { -2230, -28375, 9482 }, { -1718, -29640, -4302 }, { 7843, -5263, 28474 }, { -4860, -7814, 28554 }, { -7520, -5974, 28421 }, { 5901, -3716, 29178 }, { -16331, 5024, -16541 }, { 15523, -4082, 16871 }, { -14945, -11848, -17492 }, { -7447, 27668, -8889 }, { 2906, 26868, -13026 } },
-    { { 1031, -28234, 10089 }, { -257, -29586, -4958 }, { -2289, -28401, 9387 }, { -1654, -29637, -4352 }, { 8453, -5764, 28202 }, { -4632, -8205, 28482 }, { -8009, -6576, 28153 }, { 5469, -3883, 29241 }, { -16293, 4851, -16543 }, { 15523, -3791, 16852 }, { -14783, -12160, -17652 }, { -7072, 27885, -8511 }, { 2580, 27006, -12807 } },
-    { { 1084, -28261, 10006 }, { -288, -29568, -5063 }, { -2335, -28432, 9283 }, { -1583, -29633, -4403 }, { 9217, -6296, 27846 }, { -4506, -8626, 28378 }, { -8493, -7253, 27844 }, { 4927, -4099, 29307 }, { -16258, 4686, -16545 }, { 15521, -3492, 16834 }, { -14600, -12486, -17831 }, { -6605, 28166, -7939 }, { 2019, 27272, -12335 } },
-    { { 1140, -28301, 9887 }, { -326, -29556, -5133 }, { -2367, -28468, 9162 }, { -1513, -29630, -4449 }, { 10067, -6853, 27417 }, { -4477, -9166, 28213 }, { -8898, -7948, 27525 }, { 4350, -4455, 29347 }, { -16232, 4528, -16542 }, { 15516, -3187, 16817 }, { -14440, -12844, -17979 }, { -6236, 28449, -7194 }, { 1355, 27597, -11687 } },
-    { { 1199, -28357, 9719 }, { -360, -29552, -5154 }, { -2380, -28515, 9012 }, { -1451, -29628, -4483 }, { 10853, -7488, 26947 }, { -4399, -9856, 27991 }, { -9204, -8651, 27211 }, { 3746, -4987, 29344 }, { -16225, 4380, -16534 }, { 15503, -2881, 16801 }, { -14339, -13214, -18064 }, { -6059, 28694, -6317 }, { 691, 27908, -10985 } },
-    { { 1256, -28421, 9521 }, { -384, -29553, -5148 }, { -2372, -28569, 8841 }, { -1402, -29625, -4514 }, { 11467, -8234, 26471 }, { -4167, -10636, 27740 }, { -9435, -9367, 26893 }, { 3096, -5645, 29301 }, { -16235, 4240, -16527 }, { 15489, -2579, 16778 }, { -14304, -13556, -18097 }, { -5994, 28900, -5373 }, { 50, 28160, -10344 } },
-    { { 1308, -28483, 9327 }, { -400, -29553, -5144 }, { -2346, -28624, 8669 }, { -1376, -29620, -4554 }, { 11933, -9051, 25994 }, { -3835, -11404, 27482 }, { -9645, -10101, 26551 }, { 2410, -6376, 29215 }, { -16255, 4103, -16525 }, { 15488, -2282, 16747 }, { -14310, -13846, -18116 }, { -5928, 29073, -4430 }, { -518, 28370, -9741 } },
-    { { 1362, -28538, 9152 }, { -421, -29551, -5155 }, { -2318, -28675, 8506 }, { -1360, -29614, -4598 }, { 12394, -9860, 25479 }, { -3551, -12115, 27214 }, { -9905, -10895, 26138 }, { 1772, -7184, 29073 }, { -16273, 3969, -16526 }, { 15502, -1994, 16715 }, { -14315, -14093, -18154 }, { -5839, 29215, -3523 }, { -865, 28613, -8976 } },
-    { { 1428, -28586, 8989 }, { -461, -29548, -5170 }, { -2305, -28722, 8349 }, { -1335, -29610, -4633 }, { 12940, -10629, 24891 }, { -3389, -12782, 26928 }, { -10277, -11779, 25605 }, { 1300, -8049, 28871 }, { -16281, 3845, -16528 }, { 15530, -1723, 16695 }, { -14304, -14328, -18207 }, { -5762, 29320, -2673 }, { -915, 28923, -7913 } },
-    { { 1498, -28631, 8832 }, { -508, -29544, -5186 }, { -2305, -28767, 8195 }, { -1300, -29608, -4657 }, { 13537, -11373, 24236 }, { -3309, -13435, 26618 }, { -10757, -12679, 24970 }, { 1022, -8886, 28636 }, { -16282, 3734, -16530 }, { 15566, -1469, 16688 }, { -14304, -14571, -18232 }, { -5747, 29386, -1850 }, { -825, 29238, -6669 } },
-    { { 1553, -28674, 8681 }, { -541, -29540, -5207 }, { -2307, -28807, 8052 }, { -1262, -29605, -4686 }, { 14085, -12088, 23569 }, { -3254, -14072, 26295 }, { -11234, -13484, 24331 }, { 831, -9635, 28398 }, { -16280, 3636, -16529 }, { 15609, -1227, 16688 }, { -14343, -14816, -18206 }, { -5774, 29422, -1013 }, { -824, 29484, -5480 } },
-    { { 1588, -28713, 8547 }, { -553, -29533, -5246 }, { -2305, -28843, 7921 }, { -1226, -29600, -4728 }, { 14521, -12753, 22945 }, { -3200, -14673, 25971 }, { -11582, -14160, 23777 }, { 578, -10334, 28158 }, { -16276, 3548, -16528 }, { 15654, -994, 16683 }, { -14363, -15046, -18195 }, { -5761, 29442, -80 }, { -988, 29657, -4416 } },
-    { { 1613, -28744, 8437 }, { -554, -29520, -5315 }, { -2311, -28875, 7802 }, { -1180, -29593, -4782 }, { 14840, -13380, 22377 }, { -3127, -15238, 25652 }, { -11806, -14764, 23295 }, { 242, -11032, 27897 }, { -16269, 3466, -16533 }, { 15691, -767, 16666 }, { -14214, -15257, -18354 }, { -5610, 29454, 1007 }, { -1237, 29784, -3371 } },
-    { { 1637, -28769, 8345 }, { -550, -29503, -5410 }, { -2326, -28905, 7689 }, { -1123, -29585, -4844 }, { 15047, -14007, 21849 }, { -2995, -15788, 25333 }, { -11979, -15347, 22825 }, { -90, -11729, 27612 }, { -16257, 3388, -16541 }, { 15712, -546, 16640 }, { -13798, -15456, -18782 }, { -5318, 29440, 2235 }, { -1490, 29877, -2273 } },
-    { { 1665, -28795, 8250 }, { -544, -29485, -5507 }, { -2345, -28932, 7577 }, { -1064, -29576, -4914 }, { 15144, -14670, 21341 }, { -2749, -16351, 25002 }, { -12149, -15940, 22323 }, { -329, -12422, 27305 }, { -16248, 3316, -16549 }, { 15720, -334, 16611 }, { -13169, -15647, -19426 }, { -5006, 29367, 3540 }, { -1723, 29930, -1109 } },
-    { { 1695, -28823, 8147 }, { -537, -29470, -5589 }, { -2356, -28961, 7465 }, { -1014, -29565, -4989 }, { 15146, -15365, 20845 }, { -2414, -16933, 24646 }, { -12312, -16547, 21786 }, { -463, -13118, 26976 }, { -16250, 3256, -16555 }, { 15726, -137, 16584 }, { -12396, -15822, -20220 }, { -4802, 29215, 4838 }, { -1950, 29936, 79 } },
-    { { 1724, -28848, 8051 }, { -530, -29455, -5665 }, { -2355, -28988, 7357 }, { -976, -29554, -5063 }, { 15063, -16080, 20360 }, { -2036, -17530, 24260 }, { -12475, -17182, 21194 }, { -550, -13848, 26607 }, { -16262, 3206, -16565 }, { 15742, 35, 16558 }, { -11235, -15976, -21415 }, { -4751, 28986, 6104 }, { -2125, 29897, 1286 } },
-    { { 1751, -28870, 7964 }, { -523, -29440, -5743 }, { -2345, -29015, 7254 }, { -947, -29541, -5143 }, { 14919, -16792, 19885 }, { -1669, -18129, 23844 }, { -12633, -17837, 20548 }, { -651, -14612, 26193 }, { -16280, 3154, -16577 }, { 15771, 187, 16533 }, { -8698, -16110, -23996 }, { -4797, 28687, 7352 }, { -2225, 29812, 2512 } },
-    { { 1781, -28895, 7867 }, { -521, -29427, -5811 }, { -2334, -29040, 7156 }, { -921, -29525, -5237 }, { 14724, -17491, 19423 }, { -1323, -18727, 23400 }, { -12766, -18485, 19883 }, { -759, -15381, 25746 }, { -16306, 3094, -16583 }, { 15810, 323, 16514 }, { -1965, -16210, -30767 }, { -4859, 28317, 8634 }, { -2300, 29675, 3752 } },
-    { { 1810, -28921, 7764 }, { -521, -29414, -5876 }, { -2325, -29064, 7061 }, { -898, -29506, -5347 }, { 14475, -18180, 18973 }, { -1015, -19324, 22925 }, { -12856, -19078, 19255 }, { -867, -16115, 25289 }, { -16341, 3034, -16586 }, { 15847, 447, 16500 }, { 8684, -16179, 24096 }, { -4825, 27864, 10015 }, { -2458, 29480, 4987 } },
-    { { 1832, -28941, 7684 }, { -522, -29397, -5961 }, { -2322, -29085, 6975 }, { -877, -29486, -5460 }, { 14175, -18863, 18527 }, { -759, -19917, 22422 }, { -12912, -19602, 18682 }, { -998, -16799, 24835 }, { -16371, 2988, -16593 }, { 15870, 558, 16482 }, { 13786, -16032, 18979 }, { -4599, 27318, 11514 }, { -2762, 29221, 6203 } },
-    { { 1838, -28958, 7619 }, { -514, -29378, -6057 }, { -2322, -29105, 6892 }, { -859, -29469, -5553 }, { 13875, -19522, 18066 }, { -541, -20493, 21903 }, { -12936, -20074, 18158 }, { -1160, -17431, 24389 }, { -16384, 2961, -16602 }, { 15875, 654, 16460 }, { 15736, -15848, 17030 }, { -4187, 26683, 13058 }, { -3232, 28897, 7384 } },
-    { { 1831, -28977, 7547 }, { -498, -29361, -6141 }, { -2322, -29124, 6811 }, { -842, -29455, -5628 }, { 13620, -20151, 17563 }, { -307, -21052, 21371 }, { -12933, -20536, 17635 }, { -1320, -18034, 23938 }, { -16381, 2947, -16604 }, { 15872, 736, 16441 }, { 16432, -15648, 16350 }, { -3727, 25993, 14507 }, { -3787, 28510, 8534 } },
-    { { 1815, -29002, 7457 }, { -474, -29348, -6205 }, { -2323, -29143, 6730 }, { -827, -29444, -5689 }, { 13409, -20755, 17013 }, { -17, -21595, 20824 }, { -12909, -21001, 17098 }, { -1453, -18620, 23477 }, { -16369, 2938, -16597 }, { 15872, 804, 16430 }, { 16539, -15442, 16273 }, { -3333, 25320, 15741 }, { -4323, 28076, 9646 } },
-    { { 1801, -29027, 7363 }, { -448, -29335, -6263 }, { -2327, -29162, 6645 }, { -810, -29434, -5741 }, { 13191, -21351, 16435 }, { 325, -22126, 20256 }, { -12880, -21454, 16548 }, { -1567, -19186, 23010 }, { -16353, 2928, -16590 }, { 15877, 859, 16423 }, { 16419, -15246, 16416 }, { -2969, 24716, 16742 }, { -4766, 27621, 10695 } },
-    { { 1794, -29047, 7284 }, { -425, -29321, -6332 }, { -2332, -29181, 6562 }, { -791, -29426, -5787 }, { 12928, -21944, 15854 }, { 673, -22638, 19675 }, { -12857, -21883, 15994 }, { -1678, -19721, 22545 }, { -16334, 2918, -16588 }, { 15878, 903, 16418 }, { 16289, -15073, 16551 }, { -2471, 24179, 17586 }, { -5139, 27159, 11661 } },
-    { { 1787, -29063, 7223 }, { -400, -29305, -6407 }, { -2334, -29196, 6491 }, { -774, -29417, -5832 }, { 12614, -22519, 15290 }, { 996, -23111, 19102 }, { -12828, -22283, 15457 }, { -1785, -20216, 22094 }, { -16315, 2908, -16590 }, { 15872, 935, 16414 }, { 16248, -14923, 16582 }, { -1719, 23687, 18330 }, { -5511, 26690, 12541 } },
-    { { 1770, -29075, 7176 }, { -370, -29290, -6477 }, { -2337, -29208, 6435 }, { -758, -29409, -5879 }, { 12261, -23062, 14759 }, { 1289, -23543, 18549 }, { -12777, -22656, 14949 }, { -1870, -20678, 21655 }, { -16302, 2899, -16591 }, { 15863, 960, 16411 }, { 16302, -14791, 16519 }, { -801, 23198, 19005 }, { -5906, 26204, 13359 } },
-    { { 1749, -29086, 7137 }, { -341, -29278, -6534 }, { -2342, -29218, 6388 }, { -744, -29400, -5922 }, { 11858, -23568, 14281 }, { 1577, -23942, 18008 }, { -12706, -23001, 14475 }, { -1922, -21121, 21219 }, { -16297, 2895, -16593 }, { 15859, 977, 16406 }, { 16392, -14679, 16418 }, { 131, 22703, 19610 }, { -6267, 25714, 14125 } },
-    { { 1736, -29097, 7094 }, { -315, -29269, -6577 }, { -2345, -29229, 6339 }, { -730, -29394, -5955 }, { 11390, -24037, 13874 }, { 1887, -24323, 17459 }, { -12619, -23324, 14026 }, { -1941, -21558, 20772 }, { -16296, 2896, -16595 }, { 15861, 988, 16399 }, { 16460, -14597, 16336 }, { 991, 22197, 20157 }, { -6561, 25226, 14852 } },
-    { { 1734, -29110, 7041 }, { -295, -29262, -6606 }, { -2343, -29241, 6285 }, { -716, -29389, -5980 }, { 10868, -24463, 13544 }, { 2207, -24680, 16912 }, { -12520, -23631, 13595 }, { -1932, -21982, 20323 }, { -16291, 2898, -16594 }, { 15869, 997, 16392 }, { 16475, -14534, 16306 }, { 1770, 21688, 20652 }, { -6882, 24713, 15554 } },
-    { { 1740, -29123, 6986 }, { -284, -29257, -6630 }, { -2337, -29252, 6233 }, { -706, -29386, -5999 }, { 10345, -24835, 13275 }, { 2482, -25000, 16397 }, { -12419, -23917, 13181 }, { -1903, -22380, 19888 }, { -16283, 2900, -16592 }, { 15883, 1005, 16385 }, { 16428, -14474, 16350 }, { 2441, 21176, 21110 }, { -7349, 24122, 16252 } },
-    { { 1751, -29133, 6942 }, { -276, -29252, -6653 }, { -2328, -29261, 6195 }, { -699, -29382, -6016 }, { 9917, -25149, 13006 }, { 2646, -25283, 15930 }, { -12314, -24184, 12787 }, { -1863, -22747, 19470 }, { -16272, 2904, -16590 }, { 15898, 1008, 16376 }, { 16334, -14404, 16460 }, { 2961, 20636, 21573 }, { -7955, 23436, 16955 } },
-};
-// clang-format on
-// clang-format off
-static const Vec3s sGdfClipLidRoot[181] = {
-    { 0, 0, 0 },         { 0, -1, -4 },       { -1, -1, -8 },      { -1, -2, -13 },     { -1, -3, -20 },
-    { -1, -4, -30 },     { -2, -6, -43 },     { -2, -11, -62 },    { -1, -18, -86 },    { 1, -29, -114 },
-    { 4, -44, -145 },    { 8, -65, -179 },    { 11, -90, -213 },   { 13, -120, -245 },  { 15, -152, -274 },
-    { 17, -186, -302 },  { 21, -222, -326 },  { 27, -262, -345 },  { 31, -307, -357 },  { 34, -355, -364 },
-    { 33, -400, -370 },  { 32, -441, -378 },  { 31, -479, -385 },  { 30, -511, -389 },  { 28, -537, -392 },
-    { 26, -559, -392 },  { 27, -578, -390 },  { 29, -600, -386 },  { 31, -628, -378 },  { 34, -663, -365 },
-    { 37, -704, -351 },  { 40, -749, -337 },  { 43, -795, -326 },  { 44, -842, -316 },  { 45, -887, -306 },
-    { 46, -932, -297 },  { 48, -974, -289 },  { 51, -1013, -284 }, { 52, -1047, -280 }, { 52, -1077, -277 },
-    { 49, -1102, -276 }, { 47, -1121, -277 }, { 44, -1133, -279 }, { 41, -1136, -280 }, { 39, -1131, -280 },
-    { 37, -1121, -277 }, { 37, -1106, -272 }, { 37, -1088, -267 }, { 39, -1067, -264 }, { 41, -1044, -261 },
-    { 43, -1019, -259 }, { 46, -992, -257 },  { 48, -963, -254 },  { 51, -932, -250 },  { 53, -899, -246 },
-    { 56, -866, -241 },  { 58, -832, -237 },  { 58, -795, -235 },  { 57, -759, -236 },  { 55, -724, -237 },
-    { 52, -691, -238 },  { 50, -656, -239 },  { 49, -614, -243 },  { 45, -566, -251 },  { 40, -524, -257 },
-    { 37, -498, -255 },  { 36, -485, -246 },  { 35, -473, -237 },  { 34, -459, -231 },  { 30, -442, -227 },
-    { 29, -427, -223 },  { 30, -414, -217 },  { 32, -402, -208 },  { 34, -393, -198 },  { 35, -387, -185 },
-    { 38, -384, -172 },  { 40, -384, -159 },  { 43, -388, -148 },  { 45, -395, -139 },  { 46, -405, -133 },
-    { 43, -417, -128 },  { 38, -432, -124 },  { 37, -453, -119 },  { 44, -486, -112 },  { 55, -528, -105 },
-    { 63, -571, -98 },   { 64, -611, -92 },   { 66, -651, -87 },   { 67, -689, -83 },   { 66, -721, -79 },
-    { 64, -745, -75 },   { 60, -757, -68 },   { 55, -754, -59 },   { 50, -735, -46 },   { 47, -701, -29 },
-    { 44, -656, -10 },   { 41, -606, 11 },    { 33, -555, 32 },    { 26, -506, 54 },    { 22, -461, 76 },
-    { 17, -419, 97 },    { 14, -381, 117 },   { 13, -348, 138 },   { 13, -321, 159 },   { 12, -300, 180 },
-    { 12, -284, 200 },   { 11, -270, 216 },   { 13, -263, 228 },   { 13, -258, 235 },   { 11, -255, 237 },
-    { 17, -255, 232 },   { 23, -256, 225 },   { 26, -260, 216 },   { 32, -266, 208 },   { 38, -272, 200 },
-    { 43, -280, 193 },   { 46, -290, 188 },   { 49, -299, 188 },   { 52, -305, 194 },   { 54, -309, 204 },
-    { 56, -310, 216 },   { 57, -312, 227 },   { 59, -316, 234 },   { 61, -320, 238 },   { 62, -325, 237 },
-    { 62, -327, 232 },   { 62, -326, 225 },   { 62, -324, 216 },   { 63, -321, 203 },   { 64, -318, 189 },
-    { 66, -315, 173 },   { 68, -311, 155 },   { 70, -305, 135 },   { 73, -297, 113 },   { 75, -289, 90 },
-    { 76, -281, 66 },    { 76, -274, 42 },    { 76, -267, 19 },    { 78, -259, -3 },    { 79, -250, -23 },
-    { 79, -238, -41 },   { 79, -226, -57 },   { 78, -213, -72 },   { 77, -199, -85 },   { 77, -184, -97 },
-    { 80, -170, -108 },  { 81, -157, -119 },  { 83, -143, -129 },  { 82, -129, -137 },  { 82, -120, -144 },
-    { 80, -110, -150 },  { 78, -100, -154 },  { 74, -89, -157 },   { 69, -78, -158 },   { 65, -68, -159 },
-    { 62, -59, -159 },   { 60, -50, -159 },   { 58, -43, -159 },   { 55, -36, -157 },   { 53, -30, -154 },
-    { 51, -26, -149 },   { 49, -22, -144 },   { 47, -19, -137 },   { 44, -16, -129 },   { 42, -13, -120 },
-    { 40, -11, -112 },   { 38, -9, -105 },    { 35, -6, -97 },     { 34, -5, -87 },     { 34, -4, -76 },
-    { 33, -4, -64 },     { 31, -3, -53 },     { 29, -2, -42 },     { 28, -1, -31 },     { 27, 0, -22 },
-    { 26, 0, -14 },      { 25, 0, -6 },       { 24, 0, 1 },        { 23, 0, 8 },        { 21, 1, 15 },
-    { 19, 1, 20 },
-};
-// clang-format on
 
 #define GDF_CHEST_KICK_CONTACT 9.0f // the kick's frame the foot meets the lid (its fastest, shin high)
 #define GDF_CHEST_LID_FADE 165.0f   // the lid's frame his arms are down again (blended back to his stance by 175)
 
-// The lid: the chest's frames to the clip's. Bent down and gripping as the lid cracks open (21 to 40), lifted and held
-// as the light pours out, heaved up and over as it swings open (102 to 110), then on at the clip's speed
-static const f32 sGdfChestLidKeys[][2] = { { 0, 4 }, { 24, 43 }, { 40, 70 }, { 92, 80 }, { 112, 121 }, { 116, 125 } };
+static void BossGanon_Player_ApplyClipRoot(BossGanon* this, const Vec3s* root, s32 count, f32 frame, f32 weight) {
+    Vec3s* joints = this->skelAnime.jointTable;
+    s32 a = CLAMP((s32)frame, 0, count - 1);
+    s32 b = MIN(a + 1, count - 1);
+    f32 u = CLAMP(frame - a, 0.0f, 1.0f);
+
+    joints[0].x += (s16)((root[a].x + (root[b].x - root[a].x) * u) * weight);
+    joints[0].y += (s16)((root[a].y + (root[b].y - root[a].y) * u) * weight);
+    joints[0].z += (s16)((root[a].z + (root[b].z - root[a].z) * u) * weight);
+}
 
 static void BossGanon_Player_ApplyChestKick(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
 
 // ---- The Master Sword ----
@@ -4770,16 +7584,16 @@ static void BossGanon_Player_ApplyChestKick(BossGanon* this, PlayState* play) {
 // sword out of the stone is drawn here, with the pedestal's own model. The wall is found by a line test straight ahead
 // of the pedestal, the same each time, so the sword is where it went in.
 #define GDF_SWD_SCALE 0.025f
-#define GDF_SWD_LIFT 20.0f  // the model's origin above the pedestal actor (its yOffset, 800)
-#define GDF_SWD_TIP 19.35f  // the blade's tip below the origin (774 model units)
-#define GDF_SWD_GRIP 11.25f // the middle of the grip above it (450)
-#define GDF_SWD_SINK 8.0f   // how deep the blade goes into the wall
-#define GDF_SWD_FLIGHT 14   // frames from the kick to the wall
+#define GDF_SWD_LIFT 20.0f       // the model's origin above the pedestal actor (its yOffset, 800)
+#define GDF_SWD_TIP 19.35f       // the blade's tip below the origin (774 model units)
+#define GDF_SWD_GRIP 11.25f      // the middle of the grip above it (450)
+#define GDF_SWD_SINK 8.0f        // how deep the blade goes into the wall
+#define GDF_SWD_FLIGHT 14        // frames from the kick to the wall
 #define GDF_SWD_GRAVITY 0.6f
-#define GDF_SWD_KICK_CONTACT 13 // frames from the pull to his foot meeting the hilt (the kick's frame 20)
-#define GDF_SWD_PULL_FRAMES 6   // drawn out of the wall, shaking
-#define GDF_SWD_CALL_FRAMES 16  // flying to his hands
-#define GDF_SWD_THRUST_FRAMES 6 // down into the stone
+#define GDF_SWD_KICK_CONTACT 13  // frames from the pull to his foot meeting the hilt (the kick's frame 20)
+#define GDF_SWD_PULL_FRAMES 6    // drawn out of the wall, shaking
+#define GDF_SWD_CALL_FRAMES 16   // flying to his hands
+#define GDF_SWD_THRUST_FRAMES 6  // down into the stone
 
 typedef enum {
     GDF_SWD_NONE,   // in the stone (the pedestal draws it), or gone
@@ -4792,121 +7606,46 @@ typedef enum {
 } GdfSwdState;
 
 static Actor* sGdfSwd = NULL;
-static u8 sGdfSwdState = GDF_SWD_NONE;
-static u8 sGdfSwdWasDrawn = false; // in the stone (as a child), so its disappearing is the pull
-static u8 sGdfSwdReturn = false;   // adult Link has taken hold of the pedestal to put it back (Bg_Toki_Swd)
-static u8 sGdfSwdPlaced = false;   // the game has put it back, waiting on his thrust (Bg_Toki_Swd)
-static s16 sGdfSwdTimer = 0;
-static s16 sGdfSwdStill = 0;   // frames Link hasn't moved (in place at the pedestal)
-static f32 sGdfSwdArms = 0.0f; // his fists raised for it (the item pose)
-static Vec3f sGdfSwdPos;       // the model's origin
-static Vec3s sGdfSwdRot;
-static Vec3f sGdfSwdFrom;
-static Vec3s sGdfSwdFromRot;
-// The kick that sends it flying: Mixamo's "Great Sword Kick" (a step in and a high front kick with the left foot, then
-// back), its arms turned out from the sword's two-handed grip (25 degrees about his front-back axis at each shoulder)
-// so his fists are apart, as unarmed. His hips stay put (no root table): the step is in his legs.
-// clang-format off
-static const Vec3s sGdfClipSwdKick[53][13] = {
-    { { 286, -26271, 14484 }, { 3685, -29682, -2318 }, { -7836, -28774, 3262 }, { 1947, -27400, -12061 }, { 12757, -27103, -1638 }, { -4570, -27094, 12044 }, { -11930, -27522, 472 }, { 8036, -20350, 20525 }, { -13323, 3978, -15462 }, { 15426, -3660, 17080 }, { 16663, -14356, 16157 }, { 22587, -4221, 19288 }, { -24411, -934, 17413 } },
-    { { 82, -25287, 16142 }, { 3676, -29440, -4447 }, { -8007, -28721, 3318 }, { 1933, -27474, -11892 }, { 12337, -27340, 565 }, { -7358, -26991, 10833 }, { -12993, -27034, 610 }, { 5143, -19803, 21941 }, { -12491, 4045, -15792 }, { 14694, -3258, 16857 }, { 18369, -14645, 14402 }, { 23736, -5144, 17611 }, { -24761, 1497, 16872 } },
-    { { -455, -23754, 18318 }, { 3794, -28968, -6817 }, { -8679, -28497, 3551 }, { 2326, -27302, -12214 }, { 11746, -27077, 5372 }, { -11603, -25517, 10689 }, { -13495, -26547, 3627 }, { 2303, -19770, 22446 }, { -11649, 4395, -15985 }, { 13179, -2917, 16795 }, { 18857, -14701, 13830 }, { 23854, -4981, 17498 }, { -25107, 3925, 15945 } },
-    { { -1454, -22667, 19598 }, { 4564, -28474, -8269 }, { -9362, -28232, 3911 }, { 2766, -26927, -12934 }, { 9194, -26300, 11127 }, { -16036, -23268, 10072 }, { -13873, -25576, 7307 }, { -1385, -20008, 22311 }, { -10870, 4625, -15866 }, { 11223, -2655, 16850 }, { 18365, -14567, 14173 }, { 22702, -4446, 19101 }, { -25502, 6640, 14337 } },
-    { { -2820, -21868, 20343 }, { 6100, -28311, -7828 }, { -9434, -28183, 4091 }, { 2754, -26499, -13792 }, { 3756, -24829, 16414 }, { -19352, -21401, 8213 }, { -15491, -23714, 9882 }, { -5233, -19535, 22158 }, { -10304, 4725, -15790 }, { 9237, -2426, 17008 }, { 17539, -14265, 14844 }, { 19852, -3670, 22191 }, { -25816, 9893, 11648 } },
-    { { -4193, -21135, 20874 }, { 7954, -28319, -5897 }, { -8704, -28410, 4133 }, { 2083, -26041, -14750 }, { -3548, -22939, 19005 }, { -20531, -20546, 7505 }, { -18401, -21184, 10614 }, { -7329, -16879, 23694 }, { -9727, 5043, -15580 }, { 7900, -2186, 17289 }, { 16623, -13851, 15717 }, { 15212, -2313, 25754 }, { -25562, 13518, 7992 } },
-    { { -5598, -21247, 20426 }, { 8781, -28682, -499 }, { -7322, -28925, 3117 }, { 870, -25635, -15560 }, { -7319, -20459, 20685 }, { -22169, -18870, 7243 }, { -19874, -19214, 11654 }, { -8946, -13607, 25196 }, { -8976, 5153, -15051 }, { 7171, -1754, 17559 }, { 15611, -13459, 16773 }, { 10042, -27, 28269 }, { -24893, 16306, 3802 } },
-    { { -7365, -22433, 18507 }, { 7549, -28942, 2314 }, { -6635, -29253, -513 }, { 355, -25804, -15298 }, { -8336, -17825, 22645 }, { -23126, -17177, 8376 }, { -19864, -17880, 13628 }, { -10426, -11934, 25473 }, { -8131, 4382, -14767 }, { 6590, -876, 17649 }, { 14828, -13240, 17542 }, { 6244, 3117, 29177 }, { -24565, 17215, -430 } },
-    { { -9155, -24315, 14999 }, { 5736, -29406, 1540 }, { -8151, -28655, -3532 }, { 3339, -26123, -14369 }, { -7046, -15767, 24531 }, { -22962, -16820, 9478 }, { -19542, -17902, 14059 }, { -11324, -12098, 25008 }, { -6814, 3228, -14682 }, { 5962, 206, 17584 }, { 14896, -13208, 17451 }, { 3837, 6444, 29047 }, { -24984, 16016, -4390 } },
-    { { -11057, -25797, 10594 }, { 5622, -29456, 840 }, { -12985, -26790, -3700 }, { 9110, -26238, -11339 }, { -5341, -15385, 25194 }, { -21306, -18507, 10175 }, { -19938, -19669, 10751 }, { -10137, -12056, 25532 }, { -4832, 2476, -14297 }, { 5444, 1014, 17510 }, { 14424, -13175, 18211 }, { 2043, 9336, 28437 }, { -25865, 12924, -7999 } },
-    { { -13245, -26180, 6259 }, { 8426, -28746, 1640 }, { -16655, -24655, -3841 }, { 13721, -25055, -9164 }, { -1299, -15806, 25465 }, { -20631, -19731, 9224 }, { -19785, -21658, 6282 }, { -8263, -11385, 26497 }, { -2526, 1677, -13976 }, { 5123, 1602, 17478 }, { 12509, -13004, 20749 }, { 586, 11862, 27549 }, { -26644, 8158, -11116 } },
-    { { -14282, -26283, 2289 }, { 10266, -28035, 2940 }, { -18484, -23359, -3563 }, { 18026, -23160, -6219 }, { 3630, -15722, 25291 }, { -21397, -18643, 9725 }, { -18890, -22880, 4434 }, { -6716, -10171, 27412 }, { -857, 658, -13765 }, { 4982, 2128, 17453 }, { 9248, -12407, 24765 }, { -458, 14667, 26166 }, { -26889, 1978, -13156 } },
-    { { -14145, -26453, -402 }, { 9804, -28166, 3254 }, { -18222, -23625, -3135 }, { 20219, -22158, -428 }, { 7638, -14375, 25200 }, { -22931, -15552, 11502 }, { -18077, -23270, 5632 }, { -5664, -8303, 28266 }, { -489, -168, -13705 }, { 5044, 2884, 17531 }, { 6858, -11537, 27826 }, { -1152, 18250, 23782 }, { -26401, -4916, -13373 } },
-    { { -13278, -26863, -1435 }, { 7905, -28876, 1921 }, { -15104, -25822, -2260 }, { 19509, -22175, 5262 }, { 9427, -11841, 25902 }, { -24249, -13027, 11929 }, { -17896, -22884, 7488 }, { -5116, -5561, 29033 }, { -528, -1126, -13589 }, { 5536, 3827, 17829 }, { 5366, -10738, 29776 }, { -2091, 22003, 20285 }, { -25323, -11205, -11541 } },
-    { { -12551, -27218, -1277 }, { 6397, -29197, 2569 }, { -11914, -27520, -849 }, { 17531, -23344, 6908 }, { 8172, -7825, 27785 }, { -24470, -13643, 10728 }, { -18536, -21998, 8516 }, { -5115, -1816, 29505 }, { -624, -2396, -13668 }, { 6469, 4925, 18456 }, { 4599, -10078, 30748 }, { -3974, 24727, 16516 }, { -23988, -15817, -8627 } },
-    { { -13465, -26805, 423 }, { 5880, -29147, 3986 }, { -11412, -27744, -199 }, { 16321, -23663, 8583 }, { 3579, -3023, 29632 }, { -23137, -16774, 9127 }, { -19885, -20874, 8300 }, { -6094, 2177, 29294 }, { -982, -4113, -13451 }, { 7366, 6115, 19362 }, { 4544, -9447, 30815 }, { -6668, 26085, 13233 }, { -22575, -18733, -6278 } },
-    { { -17879, -23978, 2329 }, { 8926, -28159, 5231 }, { -10615, -28057, -331 }, { 15574, -23711, 9759 }, { -3732, -123, 29767 }, { -20888, -20134, 7635 }, { -21614, -19745, 6554 }, { -8472, 5209, 28304 }, { -1800, -5752, -12605 }, { 7690, 7043, 20217 }, { 4753, -8590, 30652 }, { -9831, 26266, 10652 }, { -21173, -20529, -5499 } },
-    { { -21240, -20748, 4290 }, { 11899, -26138, 8672 }, { -10092, -28252, -17 }, { 14716, -24967, 7750 }, { -11253, 198, 27809 }, { -18717, -22780, 5543 }, { -22875, -19100, 3452 }, { -12116, 7003, 26536 }, { -2687, -6798, -11800 }, { 7514, 8025, 21261 }, { 4803, -7500, 30809 }, { -13085, 25602, 8564 }, { -19618, -21813, -6272 } },
-    { { -23401, -17342, 7186 }, { 14780, -22007, 14045 }, { -10696, -28026, -380 }, { 14192, -25817, 5664 }, { -16967, -2223, 24641 }, { -16395, -25027, 2204 }, { -22377, -19970, -700 }, { -16560, 7428, 23887 }, { -4428, -7757, -10408 }, { 6880, 8979, 22205 }, { 4623, -6437, 31180 }, { -16396, 24188, 6790 }, { -17657, -22951, -7842 } },
-    { { -23859, -13897, 11731 }, { 18799, -16746, 16315 }, { -9975, -28269, -1178 }, { 12805, -26724, 4672 }, { -20055, -6409, 21371 }, { -13439, -26797, -1145 }, { -19336, -22389, -4982 }, { -20407, 7512, 20667 }, { -5817, -8834, -8919 }, { 6267, 9856, 23058 }, { 4487, -5538, 31476 }, { -20864, 20823, 5578 }, { -15167, -24143, -9333 } },
-    { { -20656, -11653, 18373 }, { 23191, -9663, 16395 }, { -8299, -28761, -1988 }, { 10660, -27642, 4718 }, { -20540, -9763, 19565 }, { -9287, -28305, -3549 }, { -13577, -25503, -8080 }, { -22888, 7627, 17832 }, { -6549, -9816, -7530 }, { 6021, 10672, 24081 }, { 4600, -4745, 31670 }, { -25525, 15142, 4383 }, { -11909, -25504, -10379 } },
-    { { -14954, -8748, 24492 }, { 23694, -1204, 18361 }, { -7208, -29010, -2543 }, { 9352, -27939, 5653 }, { -19848, -10430, 19931 }, { -4018, -29452, -4057 }, { -5530, -28233, -8504 }, { -24460, 6797, 15985 }, { -7203, -10506, -5776 }, { 5588, 11297, 24856 }, { 4883, -3921, 32036 }, { -28826, 7708, 3110 }, { -7321, -26910, -11057 } },
-    { { -9391, -4334, 28161 }, { 18255, 5670, 23121 }, { -7907, -28813, -2699 }, { 9560, -27523, 7149 }, { -19120, -9078, 21260 }, { 1321, -29899, -2076 }, { 3353, -29292, -5546 }, { -25592, 3582, 15238 }, { -7320, -10845, -4578 }, { 4729, 11524, 25451 }, { 5090, -3012, -32702 }, { -29952, -122, 1687 }, { -1550, -27762, -11263 } },
-    { { -3340, 1026, 29796 }, { 11322, 8932, 26307 }, { -9417, -28347, -2783 }, { 10561, -26862, 8178 }, { -18373, -7140, 22615 }, { 4849, -29554, 1751 }, { 10924, -27935, -582 }, { -25598, -2315, 15471 }, { -7418, -10890, -4047 }, { 3549, 11511, 25835 }, { 5128, -2185, -31606 }, { -29420, -5868, 30 }, { 4545, -27516, -11055 } },
-    { { -21, 4634, 29640 }, { 7955, 9523, 27314 }, { -10578, -27932, -2814 }, { 11435, -26422, 8433 }, { -17554, -5438, 23713 }, { 5572, -28974, 5426 }, { 15081, -25518, 4624 }, { -23803, -7793, 16513 }, { -7931, -10324, -4126 }, { 2849, 11399, 26323 }, { 5133, -1835, -30650 }, { -28765, -8337, -1758 }, { 9246, -26572, -10413 } },
-    { { -3646, 4767, 29394 }, { 13643, 8986, 25162 }, { -11521, -27515, -3194 }, { 11982, -26241, 8235 }, { -16908, -4094, 24441 }, { 4578, -28534, 8054 }, { 15928, -23961, 8494 }, { -21468, -10675, 18033 }, { -9006, -9849, -4063 }, { 2854, 11103, 26702 }, { 5311, -2278, -30139 }, { -28807, -7690, -3317 }, { 11456, -26062, -9462 } },
-    { { -8243, 2854, 28704 }, { 20201, 6039, 21341 }, { -11476, -27528, -3239 }, { 11312, -26737, 7560 }, { -16300, -3578, 24930 }, { 2953, -28112, 10049 }, { 14235, -24248, 10460 }, { -19886, -10700, 19750 }, { -8758, -10153, -5056 }, { 3883, 10761, 27436 }, { 5609, -3346, -30069 }, { -29264, -4991, -4323 }, { 10933, -26663, -8340 } },
-    { { -13079, 49, 26999 }, { 24879, 1395, 16706 }, { -11115, -27671, -3286 }, { 10100, -27439, 6715 }, { -15802, -4018, 25182 }, { 818, -27586, 11762 }, { 10381, -25932, 10943 }, { -18912, -9109, 21433 }, { -8586, -9338, -4985 }, { 5138, 10411, 28015 }, { 5724, -4588, -30285 }, { -29668, -1505, -4189 }, { 8675, -27732, -7461 } },
-    { { -17042, -2546, 24558 }, { 27024, -4938, 12054 }, { -11494, -27426, -3966 }, { 9495, -27771, 6214 }, { -15256, -5191, 25304 }, { -1746, -27251, 12422 }, { 5279, -27481, 10814 }, { -17494, -7607, 23154 }, { -8088, -9170, -5007 }, { 5998, 9902, 28130 }, { 5535, -5700, -30690 }, { -29877, 1146, -2465 }, { 5797, -28537, -7215 } },
-    { { -19394, -5546, 22206 }, { 26435, -11157, 8758 }, { -12824, -26725, -4616 }, { 10105, -27582, 6093 }, { -14552, -6341, 25456 }, { -3964, -26922, 12629 }, { 1023, -28123, 10394 }, { -15556, -7599, 24500 }, { -8407, -8861, -4534 }, { 6272, 9147, 27641 }, { 5271, -6655, -31371 }, { -29857, 2836, 731 }, { 2954, -28822, -7784 } },
-    { { -20680, -9771, 19413 }, { 24084, -15740, 8498 }, { -14417, -26012, -3937 }, { 11679, -26971, 6012 }, { -13312, -7223, 25896 }, { -5395, -26843, 12261 }, { -1423, -28494, 9279 }, { -13668, -8965, 25156 }, { -8433, -7817, -5125 }, { 6166, 8099, 26719 }, { 5159, -7602, -32338 }, { -29363, 3655, 4945 }, { 158, -28645, -8911 } },
-    { { -20475, -14678, 16289 }, { 20391, -20058, 9050 }, { -15257, -25742, -2139 }, { 13105, -26330, 5917 }, { -10932, -8061, 26749 }, { -6574, -27243, 10705 }, { -2531, -29000, 7253 }, { -12299, -11026, 25043 }, { -8073, -6711, -6616 }, { 5982, 6945, 25739 }, { 5227, -8664, 32142 }, { -28194, 4017, 9431 }, { -2851, -28146, -9983 } },
-    { { -18950, -18704, 13824 }, { 15522, -24603, 7333 }, { -15343, -25775, -487 }, { 13940, -25789, 6372 }, { -7531, -9551, 27424 }, { -7707, -27802, 8223 }, { -3116, -29486, 4569 }, { -11695, -13369, 24177 }, { -7421, -5642, -8103 }, { 5817, 5822, 24773 }, { 5401, -9759, 31224 }, { -26372, 4610, 13537 }, { -6256, -27441, -10386 } },
-    { { -17012, -21552, 12088 }, { 11399, -27375, 4546 }, { -14922, -26025, 221 }, { 14020, -25344, 7818 }, { -3860, -12095, 27181 }, { -9032, -28085, 5446 }, { -4016, -29657, 2078 }, { -11636, -16072, 22501 }, { -6579, -4257, -8527 }, { 5607, 4696, 23896 }, { 5622, -10643, 30501 }, { -24181, 5806, 16779 }, { -9931, -26555, -9808 } },
-    { { -15327, -23569, 10467 }, { 9692, -28354, 1450 }, { -13747, -26663, 336 }, { 14132, -24733, 9411 }, { -931, -15233, 25828 }, { -10792, -27817, 3126 }, { -5650, -29447, 967 }, { -11861, -19241, 19726 }, { -5225, -2537, -9272 }, { 5183, 3516, 23094 }, { 5917, -11144, 29799 }, { -21864, 7512, 19119 }, { -13405, -25377, -8736 } },
-    { { -15043, -24332, 9037 }, { 9067, -28511, -2217 }, { -14175, -26430, -716 }, { 15344, -23568, 10444 }, { 641, -17816, 24128 }, { -12900, -27044, 1487 }, { -7756, -28917, 1914 }, { -12025, -22066, 16386 }, { -4278, -701, -10188 }, { 4619, 2259, 22423 }, { 6355, -11300, 28877 }, { -19388, 9116, 21000 }, { -16551, -23687, -8063 } },
-    { { -16113, -23748, 8741 }, { 10316, -27866, -4129 }, { -16808, -24659, -3076 }, { 17396, -22565, 9391 }, { 1588, -19483, 22757 }, { -15135, -25876, 1167 }, { -9675, -28095, 4129 }, { -12141, -23802, 13640 }, { -3748, 793, -10843 }, { 4233, 1006, 21645 }, { 6956, -11360, 27635 }, { -16066, 10261, 23165 }, { -19726, -21010, -8334 } },
-    { { -17517, -22399, 9564 }, { 12581, -27011, -3483 }, { -18978, -22716, -4880 }, { 19547, -21494, 7478 }, { 2643, -20770, 21486 }, { -16716, -24844, 1830 }, { -10481, -27612, 5265 }, { -12451, -23567, 13768 }, { -3693, 1712, -11056 }, { 4366, -63, 21022 }, { 7644, -11594, 26211 }, { -11312, 10693, 25646 }, { -23271, -17166, -7987 } },
-    { { -17833, -21547, 10848 }, { 13302, -26746, -2773 }, { -21388, -20114, -6163 }, { 19022, -22670, 4922 }, { 3931, -22092, 19913 }, { -17246, -24453, 2153 }, { -10743, -27704, 4134 }, { -12251, -21707, 16695 }, { -3846, 2231, -11295 }, { 4986, -949, 20570 }, { 8426, -12120, 24743 }, { -4602, 11036, 27514 }, { -26637, -12880, -4958 } },
-    { { -17094, -21126, 12708 }, { 13100, -26849, -2747 }, { -22049, -19199, -6726 }, { 18165, -23870, 485 }, { 4876, -23741, 17680 }, { -16706, -24807, 2351 }, { -11776, -27443, 2861 }, { -10837, -20344, 19202 }, { -4097, 2697, -11782 }, { 5826, -1600, 20107 }, { 9606, -12821, 23016 }, { 3807, 11058, 27627 }, { -28565, -9163, 327 } },
-    { { -15669, -20823, 14863 }, { 11994, -27358, -2767 }, { -21610, -19611, -6958 }, { 15098, -25482, -4768 }, { 4906, -25573, 14899 }, { -15326, -25611, 3037 }, { -13072, -26871, 2658 }, { -8829, -19955, 20588 }, { -4569, 3091, -12183 }, { 6642, -2106, 19703 }, { 11488, -13383, 20732 }, { 11532, 9256, 26102 }, { -28840, -6628, 4934 } },
-    { { -13698, -20436, 17167 }, { 10142, -28125, -2476 }, { -19923, -21298, -7035 }, { 10474, -26823, -8416 }, { 4787, -26920, 12344 }, { -13878, -26170, 4751 }, { -14053, -26298, 3301 }, { -6537, -20324, 21076 }, { -5189, 3612, -12485 }, { 7361, -2531, 19335 }, { 13547, -13584, 18411 }, { 15916, 6760, 24515 }, { -28794, -4998, 6777 } },
-    { { -11078, -20131, 19288 }, { 7813, -28934, -1333 }, { -18409, -22842, -6271 }, { 6914, -26626, -11969 }, { 5369, -27563, 10558 }, { -12751, -26307, 6736 }, { -14396, -26011, 4025 }, { -4225, -21201, 20800 }, { -6002, 4104, -12893 }, { 8087, -2919, 18880 }, { 14813, -13521, 17032 }, { 17849, 5124, 23562 }, { -28764, -3827, 7615 } },
-    { { -7815, -20293, 20667 }, { 5393, -29491, 1107 }, { -15914, -25075, -4239 }, { 3771, -25326, -15633 }, { 6817, -27620, 9522 }, { -12275, -26223, 7853 }, { -14017, -26176, 4281 }, { -2347, -21966, 20298 }, { -7052, 4434, -13534 }, { 9002, -3258, 18254 }, { 15198, -13370, 16650 }, { 19441, 3562, 22569 }, { -28557, -2821, 8749 } },
-    { { -4578, -21328, 20595 }, { 3109, -29375, 5236 }, { -13107, -26771, -3396 }, { 1534, -25185, -16229 }, { 8456, -27322, 9056 }, { -12224, -26172, 8100 }, { -13276, -26584, 4131 }, { -710, -22185, 20182 }, { -8252, 4637, -14071 }, { 10128, -3533, 17682 }, { 15435, -13204, 16420 }, { 21080, 1897, 21261 }, { -28123, -1662, 10312 } },
-    { { -1837, -23860, 18092 }, { 1174, -27665, 11543 }, { -11980, -27455, -1641 }, { 1610, -25472, -15767 }, { 9276, -27099, 8922 }, { -11663, -26464, 7975 }, { -12523, -26953, 4088 }, { 1117, -21998, 20368 }, { -9766, 4900, -14487 }, { 11287, -3824, 17344 }, { 15727, -13068, 16098 }, { 22386, 464, 19966 }, { -27322, -483, 12381 } },
-    { { -1947, -23216, 18900 }, { 3290, -28170, 9778 }, { -11317, -27780, -425 }, { 2039, -25898, -15005 }, { 9526, -27105, 8637 }, { -10278, -26974, 8172 }, { -11915, -27211, 4195 }, { 2886, -21734, 20477 }, { -11180, 5215, -14972 }, { 12261, -3965, 17182 }, { 15864, -13047, 15927 }, { 23177, -636, 19038 }, { -26444, 556, 14157 } },
-    { { -2214, -22709, 19479 }, { 5561, -28872, 5959 }, { -10643, -28044, 499 }, { 2259, -26348, -14166 }, { 9773, -27222, 7966 }, { -8626, -27447, 8502 }, { -11458, -27409, 4180 }, { 4183, -21647, 20345 }, { -11899, 4952, -15174 }, { 12973, -4013, 17061 }, { 16009, -13167, 15776 }, { 23392, -1605, 18714 }, { -25855, 1170, 15171 } },
-    { { -1301, -23748, 18285 }, { 5318, -29523, -357 }, { -9891, -28284, 1476 }, { 2244, -26775, -13344 }, { 10205, -27408, 6684 }, { -7214, -27760, 8795 }, { -11251, -27558, 3737 }, { 4923, -21758, 20059 }, { -12121, 4556, -15359 }, { 13496, -4025, 16929 }, { 16220, -13369, 15643 }, { 23243, -2515, 18800 }, { -25617, 1222, 15565 } },
-    { { -178, -25269, 16169 }, { 4313, -29333, -4579 }, { -9073, -28508, 2230 }, { 2108, -27131, -12627 }, { 10797, -27633, 4452 }, { -5952, -27827, 9498 }, { -11290, -27654, 2793 }, { 5510, -21836, 19820 }, { -12368, 4411, -15514 }, { 13977, -3973, 16872 }, { 16570, -13596, 15474 }, { 22977, -3289, 19006 }, { -25523, 865, 15743 } },
-    { { 159, -25787, 15329 }, { 3805, -29475, -4092 }, { -8418, -28663, 2751 }, { 1994, -27329, -12212 }, { 11620, -27595, 1863 }, { -4897, -27695, 10440 }, { -11378, -27706, 1709 }, { 6403, -21688, 19714 }, { -12737, 4284, -15526 }, { 14490, -3888, 16914 }, { 17062, -13836, 15230 }, { 22767, -3870, 19149 }, { -25311, 275, 16102 } },
-    { { 173, -26121, 14754 }, { 3839, -29615, -2869 }, { -7956, -28760, 3090 }, { 1942, -27403, -12054 }, { 12509, -27266, -303 }, { -4341, -27437, 11330 }, { -11484, -27700, 897 }, { 7464, -21208, 19862 }, { -13148, 4126, -15523 }, { 15009, -3788, 16987 }, { 17319, -14092, 15234 }, { 22658, -4209, 19206 }, { -24914, -373, 16708 } },
-    { { 286, -26271, 14484 }, { 3685, -29682, -2318 }, { -7836, -28774, 3262 }, { 1947, -27400, -12061 }, { 12757, -27103, -1638 }, { -4571, -27094, 12044 }, { -11930, -27522, 472 }, { 8036, -20350, 20525 }, { -13323, 3978, -15462 }, { 15426, -3660, 17080 }, { 16663, -14356, 16157 }, { 22587, -4221, 19288 }, { -24411, -934, 17413 } },
-};
-// clang-format on
-
-static Vec3f sGdfSwdWall; // lodged
-static Vec3f sGdfSwdHit;  // where its blade went into the wall, and the wall's way out there (the crack and smoke)
-static Vec3f sGdfSwdHitNormal;
-static u8 sGdfSwdCracked = false;
-// The shot of it flying into the wall: frames since the kick began (-1: none)
-static s16 sGdfSwdShow = -1;
 #define GDF_SWD_SHOW_FRAMES (GDF_SWD_KICK_CONTACT + GDF_SWD_FLIGHT + 34)
 #define GDF_SWD_STAND_DIST 48.0f // he kicks from this far from the stone (Link stands close; the kick reaches out)
-static f32 sGdfSwdKickClip = -1.0f;
-static Vec3s sGdfSwdWallRot;
-static f32 sGdfSwdFlightVy; // the kick's flight: its first upward speed
-
-void BgTokiSwd_Draw(Actor* thisx, PlayState* play);
 static const Vec3s sGdfItemPoses[2][3];
 
-// From the pedestal (Bg_Toki_Swd): adult Link takes hold of it to put the sword back
-
-// ... and puts it back. True: he still has it out of the stone, so the pedestal doesn't draw it yet (his thrust does)
-
-// Where the kick sends it: the wall straight ahead of the pedestal (as Link faces it), some way up. Its flight is a
-// throw over GDF_SWD_FLIGHT frames, and it goes in along the way it arrives
-
 static void BossGanon_Player_MasterSwordKick(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
 
-// The sword out of the stone: kicked, in the wall, called back and held
-// The crack round the hole the blade made: a little decal on the wall's face
-
-// The pull: he stands back from the stone, so his kick reaches the hilt (Link steps right up to it)
-static void BossGanon_Player_SwdKeepBack(PlayState* play, Vec3f* target) {
-    // Play as Ganondorf (2S2H): not ported yet
+// The pull: he stands back from the stone, so his kick reaches the hilt (Link steps right up to it). True while it
+// applies (he walks to his place then, see Follow)
+static s32 BossGanon_Player_SwdKeepBack(PlayState* play, Vec3f* target) {
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
+    return 0;
 }
-
-// The cutscene's camera while the sword flies (PlayAsGanondorf_AdjustCutsceneView): from the side of its flight, the
-// pedestal, him and the wall all in view, until a moment after it's in the wall. Eased in and out of the cutscene's
-// own shot.
-
-// Drawn by the pedestal's own actor (z_bg_toki_swd.c), not from his draw: it stays in the wall while he's hidden (in
-// first person, say)
 
 static void BossGanon_Player_ApplyDoorKick(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
+}
+
+static void BossGanon_Pg_RotX(f32 deg, GdfMat3 out) {
+    f32 a = deg * (M_PI / 180.0f);
+
+    out[0][0] = 1.0f; out[0][1] = 0.0f;     out[0][2] = 0.0f;
+    out[1][0] = 0.0f; out[1][1] = cosf(a);  out[1][2] = -sinf(a);
+    out[2][0] = 0.0f; out[2][1] = sinf(a);  out[2][2] = cosf(a);
+}
+
+static f32 BossGanon_Player_RunBump(f32 phase, f32 center, f32 width) {
+    f32 d = phase - center;
+
+    while (d > 0.5f) {
+        d -= 1.0f;
+    }
+    while (d < -0.5f) {
+        d += 1.0f;
+    }
+    if (fabsf(d) >= width) {
+        return 0.0f;
+    }
+    return 0.5f * (1.0f + cosf(M_PI * d / width));
 }
 
 // Sprinting, from motion capture: a jogging man's run cycle from the CMU Graphics Lab Motion Capture Database
@@ -4916,28 +7655,6 @@ static void BossGanon_Player_ApplyDoorKick(BossGanon* this, PlayState* play) {
 // spread (broad arms, wide stance) and twist stay his. The heel kicks up a little less than the runner's, for his
 // weight. Phase 0 is the right heel coming down; tenths of a degree, forward positive.
 #define GDF_MOCAP_RUN_SAMPLES 32
-
-// Left thigh, left shin, right thigh, right shin, left upper arm, left forearm, right upper arm, right forearm
-// clang-format off
-static const s16 sGdfMocapRun[GDF_MOCAP_RUN_SAMPLES][8] = {
-    { -158, -493, 292, -24, -199, 889, -414, 749 },   { -135, -539, 272, -23, -222, 843, -406, 766 },
-    { -99, -573, 246, -33, -235, 818, -382, 791 },    { -53, -597, 217, -57, -248, 794, -355, 817 },
-    { -1, -610, 188, -95, -260, 773, -332, 844 },     { 53, -611, 159, -142, -271, 757, -310, 873 },
-    { 107, -599, 127, -191, -283, 742, -285, 904 },   { 158, -571, 91, -234, -297, 726, -256, 938 },
-    { 205, -525, 48, -266, -315, 712, -226, 973 },    { 245, -463, -3, -291, -335, 705, -205, 1009 },
-    { 274, -392, -54, -314, -352, 704, -193, 1042 },  { 292, -314, -99, -339, -367, 707, -184, 1071 },
-    { 301, -236, -133, -367, -381, 709, -177, 1090 }, { 301, -165, -157, -395, -392, 710, -172, 1097 },
-    { 296, -108, -170, -422, -399, 713, -173, 1091 }, { 285, -63, -173, -450, -402, 720, -178, 1078 },
-    { 274, -33, -162, -483, -400, 730, -183, 1059 },  { 265, -22, -138, -517, -391, 743, -190, 1035 },
-    { 256, -30, -101, -549, -378, 760, -198, 1006 },  { 243, -53, -51, -576, -359, 781, -209, 971 },
-    { 227, -89, 5, -594, -338, 802, -226, 931 },      { 208, -136, 63, -599, -316, 825, -246, 892 },
-    { 181, -187, 120, -591, -291, 850, -267, 852 },   { 141, -234, 175, -565, -262, 877, -288, 811 },
-    { 95, -273, 226, -520, -232, 902, -310, 774 },    { 46, -304, 268, -456, -208, 926, -333, 750 },
-    { -7, -326, 297, -378, -191, 949, -353, 740 },    { -60, -343, 313, -296, -180, 967, -369, 736 },
-    { -107, -361, 318, -216, -172, 980, -382, 736 },  { -141, -382, 318, -144, -166, 985, -390, 737 },
-    { -161, -407, 313, -84, -162, 982, -395, 740 },   { -167, -443, 305, -43, -171, 951, -404, 743 },
-};
-// clang-format on
 
 // His stride is centred under his hips: the runner's legs reach on average 11 degrees ahead of straight down (under a
 // torso leaning forward as far), which on him - his torso leans by its own amount - read as leaning back. Legs swing
@@ -4985,8 +7702,6 @@ static void BossGanon_Player_SwingBoneToward(GdfMat3 limb, const f32 want[3], f3
     memcpy(limb, out, sizeof(GdfMat3));
 }
 
-// A two-bone chain (thigh and shin, or upper arm and forearm) under `parent`, swung to the run cycle's angles
-
 // ---- Summoning the trident ----
 // D-Pad Left into the trident stance: Ganondorf thrusts his right arm up over his head, and the trident explodes into
 // existence in his fist with a crack of thunder - dark fire, sparks and light flying off it - then he brings it down
@@ -4994,31 +7709,256 @@ static void BossGanon_Player_SwingBoneToward(GdfMat3 limb, const f32 want[3], f3
 #define GDF_SUMMON_FRAMES 26
 #define GDF_SUMMON_BURST_FRAME 9
 
+// The stance a summon or unsummon of the trident is on its way to (0 none, 1 the trident, 2 normal, 3 the fists). If
+// anything breaks it off before it's done (a hit, a jump off a ledge, levitating, ...), he lands in that stance
+// anyway: before, he was left in whatever state it had reached, which was often the normal stance.
+static u8 sGdfStanceGoal = 0;
+
+static void BossGanon_Player_SetupSummonTrident(BossGanon* this, PlayState* play) {
+    sGdfDagger = false;
+    sGdfFists = false;
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -6.0f);
+    this->actionFunc = BossGanon_Player_SummonTrident;
+    this->playerSwordTimer = 0;
+    sGdfStanceGoal = 1;
+    this->playerWalkWeight = 0.0f;
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
+}
+
 // The burst (on his screen, `own`, with his own flair on top: his shock and rays of light; the others' screens get the
 // fire, sparks, sound and shake)
+static void BossGanon_Player_TridentBurst(BossGanon* this, PlayState* play, Vec3f* hand, s32 own) {
+    static Color_RGBA8 sSparkPrim = { 255, 230, 255, 255 };
+    static Color_RGBA8 sSparkEnv = { 170, 60, 255, 0 };
+    Vec3f vel;
+    Vec3f accel;
+    Vec3f p;
+    s32 i;
+
+    Audio_PlayActorSound2(&this->actor, NA_SE_IT_EXPLOSION_LIGHT);
+    Audio_PlayActorSound2(&this->actor, NA_SE_EV_LIGHTNING);
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW_BIG);
+    Actor_RequestQuakeAndRumble(&this->actor, play, 4, 10);
+
+    // Dark fire bursting out of his fist
+    for (i = 0; i < 24; i++) {
+        vel.x = Rand_CenteredFloat(9.0f);
+        vel.y = Rand_CenteredFloat(9.0f) + 1.5f;
+        vel.z = Rand_CenteredFloat(9.0f);
+        accel.x = vel.x * -0.08f;
+        accel.y = 0.15f;
+        accel.z = vel.z * -0.08f;
+        GdfDeadDb_Oot(play, hand, &vel, &accel, 60 + (s16)Rand_ZeroFloat(40.0f), -3, 200, 120, 255, 255, 90,
+                             0, 170, 1, 10, false);
+    }
+    // Sparks flying off it
+    for (i = 0; i < 20; i++) {
+        vel.x = Rand_CenteredFloat(14.0f);
+        vel.y = Rand_CenteredFloat(14.0f);
+        vel.z = Rand_CenteredFloat(14.0f);
+        accel.x = accel.z = 0.0f;
+        accel.y = -0.3f;
+        p = *hand;
+        EffectSsKiraKira_SpawnDispersed(play, &p, &vel, &accel, &sSparkPrim, &sSparkEnv,
+                                        (s16)(Rand_ZeroFloat(1000.0f) + 2000.0f), 20);
+    }
+    if (!own) {
+        return;
+    }
+    // His own flair: the shock over his body and rays of light from his fist
+    BossGanonEff_SpawnShock(play, 700.0f, GDF_SHOCK_PLAYER_PURPLE);
+    for (i = 0; i < 30; i++) {
+        vel.x = Rand_CenteredFloat(20.0f);
+        vel.y = Rand_CenteredFloat(20.0f);
+        vel.z = Rand_CenteredFloat(20.0f);
+        BossGanonEff_SpawnLightRay(play, hand, &vel, &sZeroVec, Rand_ZeroFloat(200.0f) + 300.0f, 10.0f, 0x1E);
+    }
+}
 
 void BossGanon_Player_SummonTrident(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    s16 t = this->playerSwordTimer;
+    f32 up;
+
+    SkelAnime_Update(&this->skelAnime);
+    Math_ApproachZeroF(&this->playerWalkWeight, 1.0f, 0.3f);
+
+    // Up over his head (in 7 frames), held through the burst, then back down into his stance
+    if (t < 7) {
+        up = t / 7.0f;
+    } else if (t < 17) {
+        up = 1.0f;
+    } else {
+        up = (GDF_SUMMON_FRAMES - t) / (f32)(GDF_SUMMON_FRAMES - 17);
+    }
+    up = CLAMP(up, 0.0f, 1.0f);
+    up = up * up * (3.0f - 2.0f * up);
+    BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, sGdfTridentArmPoses[0], up);
+
+    sCape->backPush = -2.0f;
+    sCape->backSwayMagnitude = 0.5f;
+    sCape->sideSwayMagnitude = -1.0f;
+
+    if (t == GDF_SUMMON_BURST_FRAME) {
+        sPlayerSwordState = GDF_SWORD_DRAWN;
+        BossGanon_Player_TridentBurst(this, play, &this->unk_2EC[8], true);
+        sGdfSummonBurst = 8;
+    }
+    if (sGdfSummonBurst > 0) {
+        sGdfSummonBurst--;
+    }
+
+    this->playerSwordTimer++;
+    if (this->playerSwordTimer >= GDF_SUMMON_FRAMES) {
+        sGdfSummonBurst = 0;
+        sGdfStanceGoal = 0;
+        BossGanon_Player_SetupSwordIdle(this, play);
+    }
 }
 
 // D-Pad Left out of the trident stance (outside Invasion games): the summon in reverse. He raises the trident over his
 // head and it comes apart into dark fire and sparks drawn in to his fist, then his empty hand comes down.
+static void BossGanon_Player_SetupUnsummonTrident(BossGanon* this, PlayState* play) {
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -6.0f);
+    this->actionFunc = BossGanon_Player_UnsummonTrident;
+    this->playerSwordTimer = 0;
+    sGdfStanceGoal = sGdfFistsPending ? 3 : 2;
+    this->playerWalkWeight = 0.0f;
+    this->playerSwordGuard = false;
+    // His arm as it is in the stance: it goes up from there by the shortest turn (left to the animation's morph, which
+    // mixes the joints' angles one by one, it tumbled on the way)
+    for (s32 i = 0; i < 3; i++) {
+        this->playerArmFrom[i] = this->skelAnime.jointTable[1 + GDF_RIGHT_ARM_LIMB + i];
+    }
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
+}
 
 // The trident coming apart (on his screen, `own`, with his shock over it too)
+static void BossGanon_Player_TridentVanish(BossGanon* this, PlayState* play, Vec3f* hand, s32 own) {
+    static Color_RGBA8 sSparkPrim = { 255, 230, 255, 255 };
+    static Color_RGBA8 sSparkEnv = { 170, 60, 255, 0 };
+    static Vec3f sNoAccel = { 0.0f, 0.0f, 0.0f };
+    Vec3f vel;
+    Vec3f accel;
+    Vec3f p;
+    s32 i;
+
+    Audio_PlayActorSound2(&this->actor, NA_SE_IT_EXPLOSION_LIGHT);
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
+    // Dark fire rising off where it was, slow
+    for (i = 0; i < 14; i++) {
+        vel.x = Rand_CenteredFloat(3.0f);
+        vel.y = Rand_ZeroFloat(2.0f) + 1.0f;
+        vel.z = Rand_CenteredFloat(3.0f);
+        accel.x = accel.z = 0.0f;
+        accel.y = 0.12f;
+        p = *hand;
+        p.y -= Rand_ZeroFloat(60.0f); // along the shaft, down from his fist
+        GdfDeadDb_Oot(play, &p, &vel, &accel, 50 + (s16)Rand_ZeroFloat(30.0f), -2, 200, 120, 255, 255, 90,
+                             0, 170, 1, 10, false);
+    }
+    // Sparks drawn in to his fist from all round it
+    for (i = 0; i < 18; i++) {
+        s16 yaw = (s16)Rand_ZeroFloat(65536.0f);
+        f32 r = 50.0f + Rand_ZeroFloat(30.0f);
+        f32 dy = Rand_CenteredFloat(80.0f);
+
+        p.x = hand->x + Math_SinS(yaw) * r;
+        p.y = hand->y + dy;
+        p.z = hand->z + Math_CosS(yaw) * r;
+        vel.x = (hand->x - p.x) * 0.12f;
+        vel.y = (hand->y - p.y) * 0.12f;
+        vel.z = (hand->z - p.z) * 0.12f;
+        EffectSsKiraKira_SpawnDispersed(play, &p, &vel, &sNoAccel, &sSparkPrim, &sSparkEnv,
+                                        (s16)(Rand_ZeroFloat(1000.0f) + 1500.0f), 10);
+    }
+    if (own) {
+        BossGanonEff_SpawnShock(play, 700.0f, GDF_SHOCK_PLAYER_PURPLE);
+    }
+}
 
 void BossGanon_Player_UnsummonTrident(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    s16 t = this->playerSwordTimer;
+    f32 up;
+
+    SkelAnime_Update(&this->skelAnime);
+    Math_ApproachZeroF(&this->playerWalkWeight, 1.0f, 0.3f);
+
+    if (t < 7) {
+        up = t / 7.0f;
+    } else if (t < 15) {
+        up = 1.0f;
+    } else {
+        up = (GDF_SUMMON_FRAMES - t) / (f32)(GDF_SUMMON_FRAMES - 15);
+    }
+    up = CLAMP(up, 0.0f, 1.0f);
+    up = up * up * (3.0f - 2.0f * up);
+    if (t < 7) {
+        // Up from the stance
+        for (s32 i = 0; i < 3; i++) {
+            Vec3s over = sGdfTridentArmPoses[0][i];
+
+            BossGanon_Player_SlerpRot(&this->playerArmFrom[i], &over, up,
+                                      &this->skelAnime.jointTable[1 + GDF_RIGHT_ARM_LIMB + i]);
+        }
+    } else if (t < 15) {
+        BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, sGdfTridentArmPoses[0], 1.0f); // held
+    } else {
+        // Down the way it went up, to his side as it was in the stance, and only then hanging loose: straight from
+        // overhead to hanging, the shortest turn swung it out sideways and rolled it, like out of its socket
+        f32 s = (t - 15) / (f32)(GDF_SUMMON_FRAMES - 15);
+        f32 down = CLAMP(s / 0.7f, 0.0f, 1.0f);
+        f32 loose = CLAMP((s - 0.7f) / 0.3f, 0.0f, 1.0f);
+
+        down = down * down * (3.0f - 2.0f * down);
+        loose = loose * loose * (3.0f - 2.0f * loose);
+        for (s32 i = 0; i < 3; i++) {
+            Vec3s over = sGdfTridentArmPoses[0][i];
+            Vec3s side;
+            Vec3s* joint = &this->skelAnime.jointTable[1 + GDF_RIGHT_ARM_LIMB + i];
+
+            BossGanon_Player_SlerpRot(&over, &this->playerArmFrom[i], down, &side);
+            BossGanon_Player_SlerpRot(&side, joint, loose, joint);
+        }
+    }
+
+    sCape->backPush = -1.0f;
+    sCape->backSwayMagnitude = 0.3f;
+    sCape->sideSwayMagnitude = -0.5f;
+
+    if (t == GDF_SUMMON_BURST_FRAME) {
+        sPlayerSwordState = GDF_SWORD_OFF;
+        BossGanon_Player_TridentVanish(this, play, &this->unk_2EC[8], true);
+        sGdfSummonBurst = GDF_VANISH_BURST + 8; // (the others' screens tell it from the summon by its count)
+    }
+    if (sGdfSummonBurst > GDF_VANISH_BURST) {
+        sGdfSummonBurst--;
+        if (sGdfSummonBurst == GDF_VANISH_BURST) {
+            sGdfSummonBurst = 0;
+        }
+    }
+
+    this->playerSwordTimer++;
+    if (this->playerSwordTimer >= GDF_SUMMON_FRAMES) {
+        sGdfSummonBurst = 0;
+        sGdfStanceGoal = 0;
+        if (sGdfFistsPending) {
+            BossGanon_Player_EnterFists(this, play);
+            return;
+        }
+        BossGanon_Player_SetupFloat(this, play);
+    }
 }
 
 // ---- The trident's moves, from motion capture ----
 // Three of Mixamo's sword-and-shield clips (Adobe, free to use in games), retargeted offline to his skeleton: its slash
 // (his first two hits: the second is the slash played back, a rising backhand), its running spin attack (his spin) and
-// its run (how he runs with the trident), and its stab. Per frame: where his thighs, shins, upper arms and forearms
-// point (x 30000, in his model space, facing +z) - left thigh, left shin, right thigh, right shin, left upper arm, left
-// forearm, right upper arm, right forearm - then his pelvis, chest and head as rotations in his model space, and which
-// way the backs of his left and right hands face (x 30000; none for his right hand, which keeps his grip on the
-// trident). His shoulders keep their breadth.
-// clang-format off
+// its run (how he runs with the trident), and its stab. Per frame: where his thighs, shins, upper arms and forearms point (x 30000,
+// in his model space, facing +z) - left thigh, left shin, right thigh, right shin, left upper arm, left forearm, right
+// upper arm, right forearm - then his pelvis, chest and head as rotations in his model space, and which way the backs of
+// his left and right hands face (x 30000; none for his right hand, which keeps his grip on the trident). His shoulders
+// keep their breadth.
 static const Vec3s sGdfClipSlash[46][13] = {
     { { -991, -19568, 22718 }, { 4794, -29574, 1544 }, { -14664, -24194, -9981 }, { 8339, -24992, -14347 }, { 8749, -24256, 15333 }, { -28466, -2950, 9000 }, { -2404, -23224, -18838 }, { -25961, -13301, 7008 }, { -5884, 2902, -12436 }, { 5701, -1206, 17726 }, { 16663, -14356, 16157 }, { 5549, 1325, 29453 }, { 0, 0, 0 } },
     { { -1302, -19768, 22529 }, { 4807, -29542, 2040 }, { -15095, -24032, -9728 }, { 8362, -25061, -14214 }, { 7630, -22354, 18495 }, { -26148, -5318, 13711 }, { -4785, -22718, -18999 }, { -26747, -8943, 10229 }, { -5813, 2733, -12177 }, { 5835, -876, 17961 }, { 16258, -13878, 16591 }, { 8816, 6899, 27833 }, { 0, 0, 0 } },
@@ -5067,9 +8007,7 @@ static const Vec3s sGdfClipSlash[46][13] = {
     { { -931, -19192, 23039 }, { 4440, -29669, -144 }, { -14208, -24086, -10863 }, { 7684, -24875, -14906 }, { 11105, -24937, 12444 }, { -29136, -2671, 6629 }, { -5659, -20929, -20736 }, { -25681, -11850, 10003 }, { -5946, 3049, -12376 }, { 6107, -1547, 17572 }, { 17263, -14610, 15299 }, { 2684, 2616, 29765 }, { 0, 0, 0 } },
     { { -991, -19568, 22718 }, { 4794, -29574, 1544 }, { -14664, -24194, -9981 }, { 8339, -24992, -14347 }, { 8749, -24256, 15333 }, { -28466, -2950, 9000 }, { -2404, -23224, -18838 }, { -25961, -13302, 7008 }, { -5884, 2902, -12436 }, { 5701, -1206, 17726 }, { 16691, -14354, 16131 }, { 5549, 1325, 29453 }, { 0, 0, 0 } },
 };
-// clang-format on
 
-// clang-format off
 static const Vec3s sGdfClipSpin[40][13] = {
     { { 1553, -22943, 19266 }, { 1485, -8365, -28772 }, { -2442, -29892, 710 }, { -475, -21377, -21043 }, { 9985, -19833, -20173 }, { 9056, -27990, 5878 }, { -12330, -26709, -5882 }, { 5100, -12483, 26799 }, { -13771, 6559, -14411 }, { 17867, -6789, 17345 }, { 16663, -14356, 16157 }, { 29403, 5087, 3097 }, { 0, 0, 0 } },
     { { -9845, -20357, 19715 }, { 11104, -14425, -23846 }, { -6731, -29001, -3689 }, { 3086, -22309, -19819 }, { 19875, -14374, -17274 }, { -2663, -21677, 20568 }, { -11215, -27692, -2712 }, { 2965, -12202, 27245 }, { -11152, 5371, -13045 }, { 14922, -4717, 18919 }, { 21358, -14460, 12707 }, { 24335, 5840, 16545 }, { 0, 0, 0 } },
@@ -5112,9 +8050,7 @@ static const Vec3s sGdfClipSpin[40][13] = {
     { { -7298, -19612, 21497 }, { 3877, -29593, 3041 }, { -11740, -24329, -13048 }, { 11836, -24855, -11921 }, { 5730, -23795, 17349 }, { -29959, -1228, 977 }, { 3101, -22240, -19894 }, { -27496, -11099, 4560 }, { -3168, 1760, -11634 }, { 3107, -982, 18201 }, { 5777, -10097, 26781 }, { -3515, 1899, 29733 }, { 0, 0, 0 } },
     { { -7152, -19568, 21586 }, { 4191, -29574, 2793 }, { -11396, -24252, -13490 }, { 11949, -24934, -11640 }, { 4209, -24250, 17153 }, { -29845, -2913, 891 }, { 2801, -23235, -18770 }, { -26902, -13273, -332 }, { -3171, 1753, -11831 }, { 2835, -794, 17999 }, { 5356, -10180, 27374 }, { -2696, 1346, 29848 }, { 0, 0, 0 } },
 };
-// clang-format on
 
-// clang-format off
 static const Vec3s sGdfClipRun[21][13] = {
     { { 1658, -23256, 18879 }, { 1515, -7298, -29059 }, { -2385, -29903, 307 }, { -498, -21680, -20730 }, { 9985, -19833, -20173 }, { 9056, -27990, 5878 }, { -12330, -26709, -5882 }, { 5100, -12483, 26799 }, { -13716, 6522, -14235 }, { 17842, -6782, 17388 }, { 16663, -14356, 16157 }, { 29403, 5087, 3097 }, { 0, 0, 0 } },
     { { 637, -19647, 22663 }, { 1865, -12662, -27133 }, { -1812, -28479, -9256 }, { -1376, -22943, -19280 }, { 6125, -14575, -25496 }, { 10223, -28190, -896 }, { -13362, -26809, -1656 }, { 5762, -12492, 26660 }, { -13496, 6355, -13826 }, { 18915, -6515, 17089 }, { 16871, -14595, 16405 }, { 29067, 7003, -2462 }, { 0, 0, 0 } },
@@ -5138,10 +8074,8 @@ static const Vec3s sGdfClipRun[21][13] = {
     { { 4258, -29105, 5896 }, { -638, 14829, -26071 }, { -1581, -26791, 13406 }, { -790, -25003, -16560 }, { 13087, -26255, -6279 }, { -2961, -24782, 16645 }, { -12535, -26623, -5839 }, { 2950, -15288, 25643 }, { -15722, 6228, -15874 }, { 14635, -5940, 17263 }, { 15012, -14055, 17559 }, { 27453, 6053, 10474 }, { 0, 0, 0 } },
     { { 2971, -26679, 13394 }, { 1407, 5468, -29464 }, { -2199, -29068, 7088 }, { -52, -22738, -19570 }, { 12096, -24016, -13301 }, { 3103, -27331, 11975 }, { -12217, -26778, -5802 }, { 4477, -13782, 26268 }, { -14850, 6395, -15209 }, { 16247, -6330, 17334 }, { 15723, -14156, 17020 }, { 28735, 5348, 6759 }, { 0, 0, 0 } },
 };
-// clang-format on
 
 // Its stab (the combo's third hit, and the thrust out of a dash), up to where the thrust is held
-// clang-format off
 static const Vec3s sGdfClipStab[32][13] = {
     { { -1824, -24192, 17647 }, { 10373, -27912, -3653 }, { -12797, -27118, -930 }, { 7715, -25031, -14626 }, { 12883, -20733, 17441 }, { -23395, 4836, 18146 }, { -7900, -14485, -25055 }, { -4032, -17570, 23980 }, { -7293, 1511, -14543 }, { 6896, 522, 15687 }, { 16663, -14356, 16157 }, { 12989, 17845, 20318 }, { 0, 0, 0 } },
     { { -1919, -24008, 17886 }, { 10480, -27883, -3568 }, { -13202, -26931, -645 }, { 8161, -24982, -14467 }, { 12210, -19909, 18829 }, { -23507, 5588, 17782 }, { -7660, -14619, -25052 }, { -5139, -17802, 23594 }, { -7012, 1482, -14547 }, { 6632, 411, 15620 }, { 16071, -14477, 16650 }, { 12114, 18807, 19989 }, { 0, 0, 0 } },
@@ -5176,10 +8110,9 @@ static const Vec3s sGdfClipStab[32][13] = {
     { { -736, -21723, 20677 }, { 7247, -27286, -10147 }, { -8787, -28222, -5131 }, { 2453, -21680, -20590 }, { 13827, -23909, -11711 }, { -11224, -2794, 27681 }, { -2068, -9597, 28348 }, { 17062, -7547, 23493 }, { -11256, 4186, -15937 }, { 20676, -1884, 14954 }, { 14707, -13889, 18202 }, { 16186, 4243, 24900 }, { 0, 0, 0 } },
     { { -2187, -23086, 19032 }, { 9220, -26860, -9670 }, { -10029, -27856, -4843 }, { 2797, -22949, -19118 }, { 11862, -24556, -12502 }, { -18029, -5342, 23375 }, { -11801, -9672, 25830 }, { 14455, -11154, 23804 }, { -8508, 3542, -15329 }, { 17593, -1687, 14647 }, { 3764, -13657, 28907 }, { 13640, -2083, 26639 }, { 0, 0, 0 } },
 };
-// clang-format on
+
 
 // Jumping off an edge: Mixamo's running jump, from the take-off to the landing (retargeted the same way)
-// clang-format off
 static const Vec3s sGdfClipJump[21][13] = {
     { { -7754, -18489, 22317 }, { 5706, 4150, -29158 }, { -5307, -29308, 3587 }, { 9112, -17631, -22497 }, { 7783, -14040, -25344 }, { -4499, -27636, -10771 }, { -973, -26586, 13865 }, { 6353, 1342, 29289 }, { -15288, 5169, -17770 }, { 15428, -1617, 16683 }, { 16663, -14356, 16157 }, { 25981, -7858, 12776 }, { -22371, 1835, 19904 } },
     { { -12040, -1179, 27453 }, { 14529, -17153, -19866 }, { -4609, -28257, -8960 }, { 6716, -21494, -19822 }, { 1777, -17076, -24602 }, { -597, -26359, -14313 }, { -5021, -21612, 20192 }, { 16767, 3865, 24575 }, { -12548, 4202, -15038 }, { 17753, -1038, 16671 }, { 18665, -14270, 12233 }, { 27075, -8386, 9830 }, { -6303, 19349, 22042 } },
@@ -5203,11 +8136,9 @@ static const Vec3s sGdfClipJump[21][13] = {
     { { 4086, -25610, 15080 }, { -7962, -28312, -5918 }, { 1265, -6247, 29315 }, { 329, -28593, 9072 }, { 19671, -5223, 22040 }, { -18435, 306, 23665 }, { 8799, -20438, -20121 }, { -2337, -25984, -14811 }, { -20100, 46, -17794 }, { 11990, -431, 15549 }, { -9860, -15044, -22466 }, { -11155, 27842, -601 }, { -3874, 16668, -24640 } },
     { { 3946, -26023, 14395 }, { -7840, -23982, -16230 }, { 1171, -6845, 29185 }, { 2368, -26843, 13186 }, { 12056, -8780, 26030 }, { -25806, 2904, 15021 }, { 9565, -22485, -17405 }, { -5885, -27659, -10018 }, { -20150, -83, -17463 }, { 11065, -42, 15213 }, { 728, -16032, -32734 }, { -8248, 28389, -5101 }, { 1801, 12801, -27072 } },
 };
-// clang-format on
 
 // Ladders and vine walls: Mixamo's Climbing Ladder (one cycle, a hand and a foot each), and the end of its Climbing
 // To Top, from the last rung over the top to standing (retargeted the same way)
-// clang-format off
 static const Vec3s sGdfClipLadder[24][13] = {
     { { 3434, -18973, 22983 }, { -10578, -27983, 2254 }, { -13527, -11231, 24308 }, { 13018, -23731, -12937 }, { 13546, 6896, 25864 }, { -14125, 18064, 19343 }, { -9928, -17178, 22503 }, { 4570, 20677, 21250 }, { -15920, 337, -15838 }, { 17487, 1863, 16915 }, { 16663, -14356, 16157 }, { 6378, 26207, -13135 }, { 2717, -28269, 9668 } },
     { { 3761, -19251, 22700 }, { -9827, -28303, 1543 }, { -16472, -7411, 23953 }, { 14439, -24033, -10675 }, { 13008, 4106, 26720 }, { -11512, 19650, 19528 }, { -10049, -16161, 23192 }, { 5536, 20185, 21492 }, { -15661, 80, -15714 }, { 17225, 2101, 16976 }, { 17671, -14285, 15155 }, { 6378, 26207, -13135 }, { 3130, -28335, 9344 } },
@@ -5234,9 +8165,7 @@ static const Vec3s sGdfClipLadder[24][13] = {
     { { 4891, -18208, 23335 }, { -11366, -27657, 2426 }, { -10841, -13501, 24499 }, { 10362, -25037, -12877 }, { 12447, 10009, 25395 }, { -14844, 18815, 18046 }, { -9666, -16684, 22983 }, { 4534, 21089, 20849 }, { -16484, 332, -15995 }, { 17482, 1877, 16738 }, { 17093, -14177, 15889 }, { 8703, 23796, -16062 }, { 2717, -28269, 9668 } },
     { { 3434, -18973, 22983 }, { -10578, -27983, 2254 }, { -13527, -11231, 24308 }, { 13018, -23731, -12937 }, { 13453, 6934, 25903 }, { -14084, 18043, 19392 }, { -9943, -17131, 22531 }, { 4528, 20650, 21285 }, { -15920, 337, -15838 }, { 17487, 1863, 16915 }, { 16663, -14356, 16157 }, { 6378, 26207, -13135 }, { 2717, -28269, 9668 } },
 };
-// clang-format on
 
-// clang-format off
 static const Vec3s sGdfClipLadderTop[34][13] = {
     { { 1159, -24878, 16726 }, { -3257, -16231, -25019 }, { -1974, -24178, 17651 }, { 3213, -29779, 1698 }, { 12760, -27135, 933 }, { -28071, -8211, 6679 }, { -7945, -3479, -28719 }, { -5546, -16436, 24477 }, { -15034, 8068, -14447 }, { 14382, -7416, 17802 }, { -19234, -10040, -10020 }, { -17375, 15178, 19177 }, { 26763, 7220, 11472 } },
     { { 645, -23048, 19193 }, { -2025, -9501, -28384 }, { -1048, -25031, 16502 }, { 3440, -29752, 1733 }, { 13359, -26176, 6028 }, { -28286, -7042, 7094 }, { -5335, -803, -29511 }, { -5680, -19620, 21973 }, { -15470, 7851, -14505 }, { 14520, -7338, 17796 }, { -19813, -9883, -9423 }, { -15870, 18049, 17956 }, { 26299, 8559, 11623 } },
@@ -5273,30 +8202,30 @@ static const Vec3s sGdfClipLadderTop[34][13] = {
     { { 8216, -27059, 10017 }, { 7469, -29055, 93 }, { -6417, -26974, 11456 }, { -165, -28508, -9341 }, { 17402, -22791, -8817 }, { 12267, -24038, 13103 }, { -11974, -27507, 131 }, { -4684, -20144, 21732 }, { -16404, 3400, -15968 }, { 17269, -1935, 16925 }, { -21203, -11745, -9459 }, { 22601, 19573, 2468 }, { 20465, -20904, 6649 } },
     { { 7754, -27078, 10327 }, { 6394, -29294, -991 }, { -6894, -27206, 10598 }, { -1135, -28522, -9231 }, { 16794, -23306, -8650 }, { 8974, -24090, 15465 }, { -12194, -27072, -4294 }, { -3819, -17798, 23846 }, { -16412, 3423, -15963 }, { 17200, -1993, 16937 }, { -21639, -11989, -9177 }, { 22034, 19897, 4313 }, { 19984, -20531, 8893 } },
 };
-// clang-format on
-
-// ---- The dance emote (the Ganondorf menu) ----
-// The Cucui Ganon dance, from MMadness' "Suavemente" motion kit for MikuMikuDance, retargeted offline to his skeleton
-// like the Mixamo clips: the kit's intro and then its four dances, one after another, each blended into the next; after
-// the fourth, the four again, until the song starts over. sGdfClipDanceHips: how far his hips sway (x, z in his model
-// space) so his feet stay put. The song (the player's own .wav, see GanondorfDance.cpp) sets the time, so he keeps
-// with it.
-#define GDF_DANCE_RATE 15.0f // rows a second
+#define GDF_DANCE_RATE 15.0f   // rows a second
+#define GDF_DANCE1_ROWS 355      // the first dance after the intro (Suavemente 1: 709 kit frames)
+#define GDF_DANCE_TOES_DOWN_DEG 12.0f
 
 void BossGanon_Player_Dance(BossGanon* this, PlayState* play);
 void BossGanon_Player_SetupFloat(BossGanon* this, PlayState* play);
 static f32 sGdfDanceClock = 0.0f; // without the song: his own count, in seconds
 
 void BossGanon_Player_SetupDance(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -6.0f);
+    this->actionFunc = BossGanon_Player_Dance;
+    this->playerSwordTimer = 0;
+    this->playerWalkWeight = 0.0f;
+    sGdfDanceClock = 0.0f;
+    GanondorfDance_Start();
 }
 
 void BossGanon_Player_Dance(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
 
 typedef struct {
-    s8 t;    // the attack's frame (20 a second)
+    s8 t;   // the attack's frame (20 a second)
     s8 clip; // the clip's (30 a second)
 } GdfClipKey;
 
@@ -5515,7 +8444,7 @@ static void BossGanon_Player_ApplyClip(BossGanon* this, const Vec3s (*clip)[13],
         GdfMat3 upper;
         GdfMat3 fore;
 
-        if (side == sGdfClipKeepArm) {
+        if ((side == sGdfClipKeepArm) || (sGdfClipKeepArm == 2)) {
             continue;
         }
 
@@ -5545,6 +8474,53 @@ static void BossGanon_Player_ApplyClip(BossGanon* this, const Vec3s (*clip)[13],
 }
 
 // The attack's frame to the clip's, through the keys
+static f32 BossGanon_Player_ClipFrame(const GdfClipKey* keys, s32 count, f32 t) {
+    s32 i;
+
+    if (t <= keys[0].t) {
+        return keys[0].clip;
+    }
+    for (i = 0; i < count - 1; i++) {
+        if (t <= keys[i + 1].t) {
+            f32 u = (t - keys[i].t) / (f32)(keys[i + 1].t - keys[i].t);
+
+            return keys[i].clip + (keys[i + 1].clip - keys[i].clip) * u;
+        }
+    }
+    return keys[count - 1].clip;
+}
+
+// A puff of dust kicked up where his heel comes down (side: 1 his right foot, -1 his left), bigger the faster he goes;
+// none in water or in the air
+static void BossGanon_Player_FootDust(BossGanon* this, PlayState* play, f32 side, f32 speed) {
+    static Color_RGBA8 sPrim = { 170, 150, 125, 255 };
+    static Color_RGBA8 sEnv = { 110, 95, 75, 255 };
+    Player* player = GET_PLAYER(play);
+    f32 sinY = Math_SinS(this->actor.shape.rot.y);
+    f32 cosY = Math_CosS(this->actor.shape.rot.y);
+    f32 run = CLAMP(speed / 10.0f, 0.3f, 1.4f);
+    Vec3f foot;
+    s32 i;
+
+    if (!this->playerGrounded || (player->actor.bgCheckFlags & BGCHECKFLAG_WATER) ||
+        (player->stateFlags1 & PLAYER_STATE1_IN_WATER)) {
+        return;
+    }
+    // (his heel, a stride's reach ahead of him and to that side)
+    foot.x = this->actor.world.pos.x + cosY * 13.0f * side + sinY * 12.0f;
+    foot.y = this->playerFloorY + 2.0f;
+    foot.z = this->actor.world.pos.z - sinY * 13.0f * side + cosY * 12.0f;
+    for (i = 0; i < 3; i++) {
+        Vec3f p = foot;
+        Vec3f v = { Rand_CenteredFloat(1.6f) * run - sinY * 0.8f * run, 0.6f + Rand_ZeroFloat(0.6f) * run,
+                    Rand_CenteredFloat(1.6f) * run - cosY * 0.8f * run };
+        Vec3f acc = { 0.0f, -0.02f, 0.0f };
+
+        p.x += Rand_CenteredFloat(8.0f);
+        p.z += Rand_CenteredFloat(8.0f);
+        EffectSsDust_Spawn(play, 0, &p, &v, &acc, &sPrim, &sEnv, (s16)(90 + 90 * run), (s16)(12 + 10 * run), 14, 0);
+    }
+}
 
 // The trident's first hit: the slash, wound up from his right and cut across to his left (striking at frame 6)
 static const GdfClipKey sGdfTridentSlash1[] = { { 0, 0 }, { 3, 10 }, { 6, 20 }, { 10, 30 }, { 18, 45 } };
@@ -5556,62 +8532,1251 @@ static const GdfClipKey sGdfTridentStab[] = { { 0, 6 }, { 2, 11 }, { 3, 15 }, { 
 static const GdfClipKey sGdfTridentSpinClip[] = { { 0, 0 }, { 3, 2 }, { 16, 18 }, { 24, 39 } };
 
 // With the trident in hand: his combo's slashes and his spin follow the clips (blending in and out of them)
+static s32 BossGanon_Player_ApplyTridentAttack(BossGanon* this) {
+    f32 t = this->playerSwordTimer;
+    f32 length = sGdfSwordAttacks[this->playerSwordAttack].length;
+    f32 weight = CLAMP(t / 2.0f, 0.0f, 1.0f) * CLAMP((length - t) / 4.0f, 0.0f, 1.0f);
+
+    if (!BossGanon_Player_HasTrident()) {
+        return false;
+    }
+    switch (this->playerSwordAttack) {
+        case GDF_SWORD_ATK_COMBO1:
+            BossGanon_Player_ApplyClip(this, sGdfClipSlash, ARRAY_COUNT(sGdfClipSlash),
+                                       BossGanon_Player_ClipFrame(sGdfTridentSlash1, ARRAY_COUNT(sGdfTridentSlash1), t),
+                                       false, weight, 1.0f);
+            return true;
+        case GDF_SWORD_ATK_COMBO2:
+            BossGanon_Player_ApplyClip(this, sGdfClipSlash, ARRAY_COUNT(sGdfClipSlash),
+                                       BossGanon_Player_ClipFrame(sGdfTridentSlash2, ARRAY_COUNT(sGdfTridentSlash2), t),
+                                       false, weight, 1.0f);
+            return true;
+        case GDF_SWORD_ATK_THRUST:
+            BossGanon_Player_ApplyClip(this, sGdfClipStab, ARRAY_COUNT(sGdfClipStab),
+                                       BossGanon_Player_ClipFrame(sGdfTridentStab, ARRAY_COUNT(sGdfTridentStab), t),
+                                       false, weight, 1.0f);
+            return true;
+        case GDF_SWORD_ATK_SPIN:
+            BossGanon_Player_ApplyClip(this, sGdfClipSpin, ARRAY_COUNT(sGdfClipSpin),
+                                       BossGanon_Player_ClipFrame(sGdfTridentSpinClip, ARRAY_COUNT(sGdfTridentSpinClip), t),
+                                       false, weight, 1.0f);
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Mixamo "Fighting Idle": his fists stance, guard up, weight shifting foot to foot (loops). Arms turned clear of his body where the source passed through it.
+static const Vec3s sGdfClipFistIdle[114][13] = {
+    { { -1102, -28326, 9819 }, { 7614, -29009, -707 }, { -3785, -29252, -5475 }, { 7612, -28183, -6910 }, { 5126, -20949, 20853 }, { -26292, 2814, 14170 }, { -19825, -13920, 17698 }, { 9788, 14967, 24087 }, { -4362, 725, -15044 }, { 6781, 688, 15318 }, { 16663, -14356, 16157 }, { 10810, 20249, 19316 }, { -22850, 19072, -3759 } },
+    { { -1318, -28530, 9183 }, { 7564, -29024, -634 }, { -4504, -29087, -5804 }, { 7953, -28055, -7046 }, { 5124, -20919, 20884 }, { -26342, 2696, 14100 }, { -19909, -13792, 17703 }, { 9692, 15085, 24052 }, { -4279, 571, -14933 }, { 6718, 790, 15406 }, { 15657, -14061, 17090 }, { 11065, 20138, 19288 }, { -22491, 19461, -3928 } },
+    { { -1405, -28678, 8696 }, { 7649, -29000, -711 }, { -5313, -28886, -6113 }, { 8542, -27846, -7185 }, { 5065, -20931, 20887 }, { -26388, 2605, 14032 }, { -19924, -13746, 17722 }, { 9572, 15219, 24016 }, { -4175, 439, -14890 }, { 6656, 869, 15443 }, { 15288, -13798, 17313 }, { 11059, 20211, 19215 }, { -22349, 19586, -4112 } },
+    { { -1465, -28741, 8475 }, { 7982, -28896, -1156 }, { -6149, -28663, -6373 }, { 9288, -27573, -7313 }, { 5020, -20970, 20858 }, { -26484, 2370, 13893 }, { -19902, -13701, 17781 }, { 9429, 15332, 24001 }, { -4069, 350, -14874 }, { 6614, 923, 15468 }, { 15281, -13541, 17151 }, { 10857, 20342, 19192 }, { -22518, 19341, -4340 } },
+    { { -1677, -28710, 8541 }, { 8487, -28713, -1885 }, { -6899, -28445, -6578 }, { 9970, -27311, -7395 }, { 4849, -21076, 20791 }, { -26578, 2211, 13737 }, { -19841, -13836, 17745 }, { 9132, 15591, 23949 }, { -3985, 293, -14837 }, { 6596, 928, 15506 }, { 15359, -13312, 16955 }, { 10573, 20393, 19296 }, { -22873, 18883, -4500 } },
+    { { -2027, -28605, 8812 }, { 8966, -28506, -2648 }, { -7545, -28254, -6690 }, { 10521, -27088, -7453 }, { 4664, -21245, 20661 }, { -26668, 2074, 13583 }, { -19726, -14159, 17618 }, { 8783, 15821, 23928 }, { -3951, 266, -14813 }, { 6598, 902, 15518 }, { 15399, -13173, 16831 }, { 10325, 20352, 19472 }, { -23325, 18313, -4537 } },
+    { { -2382, -28463, 9175 }, { 9375, -28308, -3284 }, { -8019, -28110, -6746 }, { 10942, -26903, -7516 }, { 4533, -21474, 20453 }, { -26748, 1933, 13447 }, { -19549, -14614, 17443 }, { 8509, 15872, 23993 }, { -3948, 248, -14797 }, { 6615, 881, 15518 }, { 15373, -13111, 16809 }, { 10106, 20286, 19656 }, { -23713, 17818, -4499 } },
+    { { -2551, -28378, 9390 }, { 9566, -28204, -3606 }, { -8220, -28049, -6759 }, { 11157, -26786, -7618 }, { 4477, -21726, 20198 }, { -26819, 1816, 13321 }, { -19291, -15128, 17292 }, { 8437, 15682, 24143 }, { -3977, 241, -14765 }, { 6642, 860, 15532 }, { 15374, -13140, 16817 }, { 9768, 20371, 19739 }, { -23943, 17531, -4403 } },
+    { { -2548, -28356, 9457 }, { 9551, -28211, -3592 }, { -8114, -28075, -6780 }, { 11110, -26769, -7744 }, { 4520, -21941, 19954 }, { -26863, 1761, 13239 }, { -19140, -15559, 17075 }, { 8415, 15373, 24349 }, { -4020, 241, -14733 }, { 6671, 826, 15544 }, { 15430, -13269, 16812 }, { 9637, 20427, 19745 }, { -24029, 17430, -4335 } },
+    { { -2479, -28366, 9446 }, { 9378, -28298, -3355 }, { -7806, -28153, -6817 }, { 10840, -26855, -7830 }, { 4620, -22084, 19773 }, { -26882, 1816, 13193 }, { -19087, -15826, 16888 }, { 8469, 15017, 24551 }, { -4082, 241, -14696 }, { 6727, 802, 15554 }, { 15479, -13469, 16826 }, { 9591, 20463, 19730 }, { -23957, 17523, -4360 } },
+    { { -2323, -28398, 9390 }, { 9048, -28459, -2869 }, { -7273, -28316, -6730 }, { 10409, -27023, -7834 }, { 4725, -22141, 19684 }, { -26875, 2012, 13179 }, { -18973, -15937, 16913 }, { 8802, 14539, 24721 }, { -4175, 279, -14660 }, { 6779, 802, 15570 }, { 15566, -13726, 16840 }, { 9699, 20492, 19647 }, { -23765, 17760, -4454 } },
+    { { -2065, -28451, 9288 }, { 8580, -28663, -2196 }, { -6558, -28526, -6575 }, { 9829, -27265, -7747 }, { 4819, -22097, 19711 }, { -26847, 2324, 13185 }, { -18903, -15865, 17058 }, { 9258, 14078, 24821 }, { -4282, 346, -14636 }, { 6838, 798, 15574 }, { 15585, -13976, 16937 }, { 10048, 20568, 19390 }, { -23554, 18023, -4512 } },
+    { { -1772, -28498, 9204 }, { 8071, -28857, -1455 }, { -5702, -28754, -6379 }, { 9105, -27542, -7650 }, { 4874, -21925, 19888 }, { -26795, 2722, 13214 }, { -18942, -15594, 17264 }, { 9666, 13820, 24811 }, { -4394, 439, -14634 }, { 6944, 752, 15547 }, { 15540, -14201, 17065 }, { 10469, 20644, 19085 }, { -23265, 18422, -4400 } },
+    { { -1574, -28492, 9260 }, { 7673, -28990, -852 }, { -4872, -28959, -6133 }, { 8399, -27799, -7528 }, { 4844, -21657, 20187 }, { -26721, 3213, 13253 }, { -18909, -15189, 17656 }, { 10160, 13682, 24690 }, { -4529, 554, -14665 }, { 7083, 699, 15512 }, { 15542, -14354, 17117 }, { 10928, 20681, 18785 }, { -22961, 18851, -4172 } },
+    { { -1602, -28397, 9541 }, { 7504, -29042, -521 }, { -4242, -29129, -5788 }, { 7873, -27990, -7388 }, { 4729, -21392, 20495 }, { -26636, 3751, 13283 }, { -18951, -14690, 18030 }, { 10530, 13744, 24499 }, { -4670, 710, -14679 }, { 7208, 642, 15498 }, { 15601, -14377, 17099 }, { 11600, 20742, 18308 }, { -22839, 19053, -3918 } },
+    { { -1826, -28208, 10047 }, { 7561, -29027, -500 }, { -3887, -29258, -5374 }, { 7694, -28071, -7269 }, { 4536, -21214, 20721 }, { -26559, 4247, 13288 }, { -18996, -14204, 18368 }, { 10742, 14019, 24250 }, { -4790, 857, -14700 }, { 7303, 565, 15499 }, { 15901, -14293, 16744 }, { 11781, 20987, 17909 }, { -22799, 19128, -3786 } },
+    { { -2257, -27888, 10823 }, { 7813, -28954, -781 }, { -3810, -29366, -4808 }, { 8018, -28030, -7073 }, { 4283, -21184, 20806 }, { -26494, 4668, 13277 }, { -18975, -13839, 18666 }, { 10821, 14420, 23979 }, { -4889, 1000, -14717 }, { 7391, 477, 15529 }, { 16283, -14162, 16223 }, { 11824, 20915, 17965 }, { -22788, 19162, -3680 } },
+    { { -2832, -27428, 11819 }, { 8072, -28867, -1235 }, { -4052, -29435, -4140 }, { 8698, -27887, -6833 }, { 4025, -21351, 20687 }, { -26442, 4968, 13271 }, { -18882, -13677, 18879 }, { 10823, 14820, 23732 }, { -4962, 1158, -14709 }, { 7511, 382, 15582 }, { 16574, -14014, 15761 }, { 11900, 20735, 18123 }, { -23025, 18943, -3317 } },
+    { { -3413, -26862, 12914 }, { 8307, -28779, -1664 }, { -4590, -29436, -3528 }, { 9488, -27668, -6668 }, { 3819, -21724, 20334 }, { -26427, 5071, 13262 }, { -18825, -13762, 18874 }, { 10648, 15243, 23543 }, { -4983, 1276, -14709 }, { 7605, 301, 15642 }, { 16754, -13842, 15429 }, { 11948, 20424, 18442 }, { -23346, 18625, -2841 } },
+    { { -3853, -26318, 13875 }, { 8508, -28707, -1872 }, { -5269, -29374, -3064 }, { 10230, -27417, -6606 }, { 3740, -22187, 19843 }, { -26434, 4964, 13289 }, { -18598, -14107, 18844 }, { 10545, 15501, 23420 }, { -4981, 1343, -14705 }, { 7646, 222, 15704 }, { 16824, -13700, 15241 }, { 12025, 20007, 18844 }, { -23661, 18282, -2430 } },
+    { { -4053, -25981, 14441 }, { 8656, -28662, -1891 }, { -5647, -29330, -2809 }, { 10699, -27259, -6519 }, { 3859, -22614, 19331 }, { -26426, 4731, 13390 }, { -18390, -14565, 18700 }, { 10396, 15627, 23404 }, { -4971, 1372, -14719 }, { 7633, 169, 15740 }, { 16806, -13598, 15242 }, { 11907, 19669, 19270 }, { -23937, 17965, -2069 } },
+    { { -3959, -25910, 14594 }, { 8745, -28653, -1600 }, { -5687, -29326, -2763 }, { 10782, -27249, -6419 }, { 4170, -22923, 18898 }, { -26398, 4407, 13554 }, { -18266, -15011, 18467 }, { 10227, 15601, 23495 }, { -4924, 1364, -14737 }, { 7576, 177, 15760 }, { 16732, -13536, 15376 }, { 11781, 19497, 19521 }, { -24161, 17687, -1846 } },
+    { { -3596, -26036, 14464 }, { 8724, -28687, -978 }, { -5456, -29359, -2881 }, { 10521, -27377, -6309 }, { 4593, -23020, 18682 }, { -26334, 4123, 13767 }, { -18256, -15320, 18221 }, { 10070, 15452, 23660 }, { -4848, 1319, -14747 }, { 7497, 228, 15783 }, { 16735, -13498, 15471 }, { 11716, 19471, 19586 }, { -24221, 17604, -1859 } },
+    { { -3084, -26342, 14021 }, { 8526, -28761, -306 }, { -5104, -29396, -3136 }, { 9967, -27602, -6229 }, { 5034, -22848, 18778 }, { -26235, 3998, 13991 }, { -18353, -15377, 18075 }, { 9991, 15230, 23838 }, { -4765, 1256, -14750 }, { 7387, 299, 15764 }, { 16667, -13552, 15635 }, { 11555, 19687, 19465 }, { -24078, 17770, -2123 } },
+    { { -2562, -26752, 13333 }, { 8221, -28850, 287 }, { -4751, -29416, -3483 }, { 9266, -27851, -6200 }, { 5341, -22428, 19195 }, { -26115, 4105, 14182 }, { -18596, -15147, 18022 }, { 9960, 15030, 23977 }, { -4669, 1183, -14728 }, { 7253, 386, 15717 }, { 16426, -13646, 15975 }, { 11540, 20035, 19116 }, { -23751, 18133, -2661 } },
+    { { -2069, -27197, 12492 }, { 7894, -28933, 766 }, { -4462, -29415, -3857 }, { 8616, -28052, -6235 }, { 5394, -21826, 19863 }, { -26012, 4446, 14269 }, { -18992, -14638, 18029 }, { 9947, 14947, 24034 }, { -4577, 1094, -14693 }, { 7127, 488, 15671 }, { 16067, -13724, 16444 }, { 11654, 20562, 18477 }, { -23296, 18611, -3304 } },
+    { { -1665, -27619, 11594 }, { 7626, -28994, 1094 }, { -4289, -29389, -4228 }, { 8249, -28144, -6316 }, { 5188, -21105, 20680 }, { -25942, 4987, 14219 }, { -19363, -13910, 18210 }, { 10062, 14976, 23968 }, { -4484, 974, -14654 }, { 7027, 601, 15617 }, { 15581, -13780, 17007 }, { 11779, 21061, 17824 }, { -22846, 19041, -3938 } },
+    { { -1351, -27999, 10688 }, { 7398, -29045, 1289 }, { -4381, -29323, -4578 }, { 8171, -28135, -6455 }, { 4781, -20351, 21516 }, { -25920, 5640, 14013 }, { -19792, -13048, 18385 }, { 10118, 15216, 23793 }, { -4385, 843, -14599 }, { 6925, 713, 15582 }, { 15110, -13832, 17536 }, { 11874, 21472, 17261 }, { -22336, 19520, -4480 } },
+    { { -1173, -28323, 9819 }, { 7238, -29086, 1279 }, { -4825, -29214, -4822 }, { 8399, -28018, -6665 }, { 4231, -19689, 22236 }, { -25948, 6272, 13689 }, { -20172, -12236, 18530 }, { 10139, 15572, 23552 }, { -4287, 729, -14525 }, { 6834, 809, 15564 }, { 14722, -13811, 17935 }, { 11929, 21783, 16828 }, { -21946, 19876, -4828 } },
+    { { -1331, -28510, 9243 }, { 7474, -29045, 745 }, { -5545, -29055, -5006 }, { 8886, -27793, -6969 }, { 3627, -19232, 22737 }, { -26021, 6760, 13312 }, { -20429, -11621, 18644 }, { 10132, 15936, 23311 }, { -4189, 639, -14441 }, { 6754, 891, 15583 }, { 14470, -13659, 18102 }, { 11918, 22007, 16542 }, { -21672, 20119, -5054 } },
+    { { -1702, -28591, 8926 }, { 7994, -28915, -138 }, { -6419, -28841, -5195 }, { 9527, -27493, -7307 }, { 3074, -19031, 22987 }, { -26130, 7022, 12959 }, { -20637, -11313, 18604 }, { 9958, 16338, 23106 }, { -4111, 549, -14390 }, { 6666, 951, 15605 }, { 14348, -13413, 18089 }, { 11827, 22128, 16446 }, { -21626, 20136, -5183 } },
+    { { -2062, -28631, 8720 }, { 8475, -28760, -1013 }, { -7267, -28612, -5343 }, { 10180, -27186, -7570 }, { 2619, -19077, 23004 }, { -26252, 7036, 12701 }, { -20770, -11320, 18451 }, { 9664, 16686, 22982 }, { -4087, 469, -14362 }, { 6567, 964, 15619 }, { 14212, -13200, 18077 }, { 11537, 22013, 16803 }, { -21820, 19940, -5127 } },
+    { { -2588, -28544, 8862 }, { 8981, -28566, -1820 }, { -8048, -28381, -5455 }, { 10770, -26910, -7736 }, { 2269, -19367, 22798 }, { -26373, 6788, 12586 }, { -20757, -11635, 18269 }, { 9341, 16932, 22936 }, { -4099, 410, -14338 }, { 6510, 941, 15646 }, { 14142, -13002, 18017 }, { 11256, 21754, 17322 }, { -22180, 19583, -4956 } },
+    { { -3260, -28356, 9237 }, { 9426, -28363, -2585 }, { -8688, -28182, -5503 }, { 11210, -26695, -7857 }, { 2058, -19826, 22421 }, { -26462, 6338, 12632 }, { -20559, -12188, 18132 }, { 9104, 16987, 22991 }, { -4155, 389, -14303 }, { 6472, 956, 15691 }, { 14049, -12815, 17998 }, { 11059, 21471, 17796 }, { -22526, 19210, -4854 } },
+    { { -3524, -28268, 9407 }, { 9581, -28269, -3014 }, { -9063, -28049, -5577 }, { 11438, -26571, -7946 }, { 2028, -20323, 21974 }, { -26492, 5768, 12842 }, { -20375, -12820, 17903 }, { 8853, 16956, 23111 }, { -4183, 370, -14302 }, { 6452, 957, 15714 }, { 13975, -12691, 18005 }, { 11028, 21114, 18237 }, { -22903, 18799, -4693 } },
+    { { -3415, -28295, 9366 }, { 9460, -28303, -3074 }, { -9106, -28018, -5661 }, { 11402, -26561, -8030 }, { 2170, -20760, 21548 }, { -26453, 5183, 13168 }, { -20123, -13396, 17766 }, { 8799, 16722, 23302 }, { -4229, 376, -14306 }, { 6464, 935, 15732 }, { 13880, -12647, 18087 }, { 11042, 20758, 18632 }, { -23186, 18492, -4526 } },
+    { { -3316, -28324, 9314 }, { 9265, -28368, -3070 }, { -8854, -28073, -5792 }, { 11109, -26668, -8086 }, { 2442, -21093, 21193 }, { -26342, 4684, 13571 }, { -19921, -13855, 17640 }, { 8886, 16361, 23523 }, { -4291, 407, -14301 }, { 6509, 915, 15744 }, { 13873, -12691, 18136 }, { 11170, 20452, 18893 }, { -23225, 18472, -4402 } },
+    { { -3184, -28339, 9314 }, { 8963, -28483, -2895 }, { -8331, -28193, -5977 }, { 10623, -26859, -8107 }, { 2855, -21273, 20959 }, { -26167, 4324, 14021 }, { -19698, -14136, 17668 }, { 9255, 15861, 23723 }, { -4375, 450, -14305 }, { 6570, 906, 15737 }, { 14012, -12805, 18055 }, { 11414, 20225, 18991 }, { -23068, 18668, -4401 } },
+    { { -2925, -28379, 9279 }, { 8528, -28649, -2550 }, { -7538, -28384, -6127 }, { 10026, -27091, -8098 }, { 3394, -21287, 20865 }, { -25945, 4118, 14489 }, { -19612, -14195, 17717 }, { 9674, 15451, 23826 }, { -4480, 486, -14327 }, { 6678, 895, 15701 }, { 14266, -12993, 17867 }, { 11629, 20272, 18810 }, { -22736, 19030, -4576 } },
+    { { -2614, -28436, 9195 }, { 8001, -28839, -2074 }, { -6595, -28621, -6111 }, { 9409, -27325, -8051 }, { 3965, -21187, 20865 }, { -25696, 4088, 14933 }, { -19542, -14060, 17901 }, { 10186, 15111, 23831 }, { -4597, 549, -14354 }, { 6786, 881, 15666 }, { 14637, -13202, 17618 }, { 12040, 20534, 18260 }, { -22363, 19427, -4744 } },
+    { { -2270, -28503, 9079 }, { 7496, -29001, -1665 }, { -5626, -28847, -6014 }, { 8835, -27547, -7946 }, { 4507, -21027, 20918 }, { -25428, 4212, 15352 }, { -19515, -13770, 18153 }, { 10666, 14933, 23733 }, { -4718, 637, -14397 }, { 6878, 859, 15644 }, { 14993, -13388, 17414 }, { 12502, 20830, 17602 }, { -22146, 19658, -4808 } },
+    { { -1995, -28525, 9076 }, { 7121, -29109, -1393 }, { -4656, -29053, -5850 }, { 8337, -27749, -7778 }, { 5167, -20770, 21021 }, { -25134, 4352, 15791 }, { -19502, -13444, 18410 }, { 11185, 14857, 23541 }, { -4862, 741, -14462 }, { 6976, 838, 15600 }, { 15267, -13519, 17228 }, { 12960, 21002, 17058 }, { -21998, 19811, -4861 } },
+    { { -1978, -28421, 9398 }, { 6967, -29151, -1303 }, { -3865, -29217, -5604 }, { 7980, -27909, -7577 }, { 5455, -20719, 20999 }, { -24880, 4715, 16087 }, { -19600, -12988, 18632 }, { 11186, 15223, 23305 }, { -4997, 856, -14526 }, { 7073, 816, 15540 }, { 15584, -13556, 16914 }, { 13413, 21017, 16685 }, { -21919, 19870, -4973 } },
+    { { -2078, -28225, 9950 }, { 7017, -29138, -1311 }, { -3448, -29336, -5248 }, { 7941, -27976, -7367 }, { 5818, -20706, 20914 }, { -24653, 4982, 16353 }, { -19647, -12671, 18800 }, { 11246, 15535, 23069 }, { -5060, 983, -14561 }, { 7166, 759, 15521 }, { 16027, -13508, 16420 }, { 13651, 20998, 16514 }, { -21955, 19821, -5009 } },
+    { { -2261, -27933, 10707 }, { 7177, -29094, -1435 }, { -3345, -29433, -4742 }, { 8303, -27926, -7154 }, { 6114, -20846, 20690 }, { -24479, 5161, 16557 }, { -19618, -12490, 18951 }, { 11266, 15815, 22868 }, { -5076, 1107, -14566 }, { 7275, 669, 15544 }, { 16490, -13381, 15861 }, { 13870, 20970, 16367 }, { -22127, 19662, -4882 } },
+    { { -2554, -27497, 11722 }, { 7384, -29018, -1850 }, { -3433, -29511, -4161 }, { 8912, -27807, -6881 }, { 6338, -21147, 20313 }, { -24375, 5209, 16695 }, { -19519, -12521, 19033 }, { 11255, 16030, 22724 }, { -5066, 1226, -14581 }, { 7354, 587, 15590 }, { 16834, -13228, 15387 }, { 14093, 20803, 16390 }, { -22357, 19468, -4600 } },
+    { { -2884, -26965, 12829 }, { 7551, -28947, -2253 }, { -3729, -29546, -3620 }, { 9524, -27659, -6654 }, { 6482, -21559, 19829 }, { -24348, 5147, 16753 }, { -19356, -12774, 19030 }, { 11214, 16179, 22638 }, { -5057, 1337, -14597 }, { 7411, 498, 15632 }, { 17016, -13100, 15054 }, { 14199, 20457, 16730 }, { -22576, 19311, -4177 } },
+    { { -3111, -26479, 13754 }, { 7689, -28897, -2423 }, { -4148, -29536, -3226 }, { 10071, -27502, -6498 }, { 6572, -22017, 19288 }, { -24369, 4995, 16770 }, { -19105, -13196, 18997 }, { 11185, 16188, 22647 }, { -5027, 1392, -14614 }, { 7463, 404, 15666 }, { 17106, -13004, 14844 }, { 14237, 20128, 17093 }, { -22844, 19091, -3703 } },
+    { { -3208, -26159, 14333 }, { 7769, -28884, -2313 }, { -4586, -29498, -2977 }, { 10467, -27386, -6361 }, { 6613, -22443, 18777 }, { -24404, 4810, 16772 }, { -18832, -13716, 18900 }, { 11144, 16067, 22752 }, { -4979, 1398, -14615 }, { 7472, 343, 15704 }, { 17163, -12927, 14747 }, { 14242, 19860, 17400 }, { -23145, 18812, -3227 } },
+    { { -3207, -26016, 14590 }, { 7768, -28909, -1978 }, { -4764, -29479, -2883 }, { 10527, -27385, -6264 }, { 6630, -22723, 18431 }, { -24445, 4667, 16753 }, { -18657, -14180, 18730 }, { 11054, 15926, 22895 }, { -4956, 1380, -14620 }, { 7427, 321, 15733 }, { 17241, -12882, 14677 }, { 14186, 19657, 17674 }, { -23400, 18547, -2901 } },
+    { { -3064, -26123, 14430 }, { 7723, -28949, -1513 }, { -4743, -29474, -2965 }, { 10306, -27477, -6228 }, { 6672, -22786, 18338 }, { -24466, 4611, 16738 }, { -18617, -14465, 18552 }, { 10939, 15804, 23034 }, { -4933, 1340, -14623 }, { 7375, 328, 15737 }, { 17288, -12902, 14678 }, { 14147, 19532, 17843 }, { -23481, 18461, -2796 } },
+    { { -2670, -26470, 13864 }, { 7649, -28995, -891 }, { -4581, -29474, -3213 }, { 9925, -27619, -6218 }, { 6704, -22630, 18518 }, { -24467, 4684, 16717 }, { -18742, -14500, 18398 }, { 10819, 15735, 23137 }, { -4877, 1280, -14652 }, { 7303, 383, 15712 }, { 17233, -12936, 14835 }, { 14126, 19576, 17811 }, { -23306, 18662, -2927 } },
+    { { -2148, -26927, 13051 }, { 7534, -29037, -269 }, { -4267, -29483, -3542 }, { 9398, -27799, -6237 }, { 6681, -22288, 18937 }, { -24464, 4848, 16674 }, { -18911, -14284, 18394 }, { 10843, 15700, 23150 }, { -4808, 1217, -14731 }, { 7191, 502, 15647 }, { 17042, -12944, 15147 }, { 14203, 19838, 17456 }, { -22989, 18990, -3298 } },
+    { { -1711, -27385, 12129 }, { 7406, -29071, 231 }, { -4003, -29478, -3876 }, { 9008, -27928, -6237 }, { 6550, -21820, 19518 }, { -24479, 5075, 16584 }, { -19282, -13799, 18380 }, { 10792, 15884, 23049 }, { -4698, 1133, -14793 }, { 7070, 610, 15584 }, { 16799, -12966, 15499 }, { 14254, 20138, 17067 }, { -22622, 19322, -3859 } },
+    { { -1312, -27815, 11164 }, { 7268, -29100, 589 }, { -3869, -29441, -4271 }, { 8782, -27985, -6301 }, { 6275, -21306, 20166 }, { -24533, 5333, 16423 }, { -19713, -13179, 18377 }, { 10718, 16171, 22883 }, { -4569, 1009, -14857 }, { 6911, 706, 15530 }, { 16520, -13048, 15936 }, { 14151, 20418, 16818 }, { -22315, 19565, -4391 } },
+    { { -947, -28212, 10158 }, { 7135, -29129, 754 }, { -3890, -29370, -4717 }, { 8688, -27983, -6439 }, { 5860, -20818, 20792 }, { -24645, 5593, 16167 }, { -20070, -12551, 18430 }, { 10682, 16488, 22672 }, { -4423, 851, -14937 }, { 6767, 818, 15465 }, { 16134, -13126, 16439 }, { 13930, 20656, 16713 }, { -22041, 19774, -4815 } },
+    { { -802, -28475, 9409 }, { 7242, -29109, 493 }, { -4016, -29282, -5142 }, { 8714, -27922, -6665 }, { 5334, -20440, 21302 }, { -24815, 5801, 15830 }, { -20429, -12045, 18373 }, { 10506, 16973, 22395 }, { -4273, 697, -15061 }, { 6711, 902, 15361 }, { 15751, -13114, 16800 }, { 13747, 20816, 16665 }, { -21826, 19961, -5018 } },
+    { { -816, -28601, 9017 }, { 7732, -28986, -197 }, { -4277, -29171, -5548 }, { 8961, -27784, -6909 }, { 4723, -20199, 21672 }, { -25032, 5947, 15428 }, { -20728, -11760, 18222 }, { 10193, 17521, 22116 }, { -4057, 534, -15268 }, { 6658, 956, 15225 }, { 15506, -13032, 16944 }, { 13560, 20903, 16708 }, { -21793, 19980, -5084 } },
+    { { -843, -28686, 8740 }, { 8221, -28836, -944 }, { -4862, -28993, -5980 }, { 9434, -27583, -7084 }, { 4093, -20093, 21898 }, { -25268, 5997, 15018 }, { -20828, -11818, 18070 }, { 9855, 17976, 21903 }, { -3824, 365, -15435 }, { 6561, 982, 15129 }, { 15459, -12885, 16880 }, { 13132, 21013, 16911 }, { -22078, 19690, -4989 } },
+    { { -895, -28743, 8546 }, { 8635, -28687, -1577 }, { -5646, -28748, -6458 }, { 9975, -27363, -7196 }, { 3518, -20143, 21951 }, { -25505, 5881, 14660 }, { -20828, -12217, 17803 }, { 9397, 18402, 21750 }, { -3589, 204, -15520 }, { 6442, 1009, 15103 }, { 15366, -12713, 16867 }, { 12759, 21054, 17144 }, { -22516, 19225, -4839 } },
+    { { -1363, -28629, 8861 }, { 9148, -28477, -2322 }, { -6332, -28509, -6868 }, { 10418, -27170, -7298 }, { 3002, -20361, 21827 }, { -25744, 5587, 14355 }, { -20776, -12892, 17383 }, { 8823, 18746, 21697 }, { -3466, 94, -15564 }, { 6371, 1003, 15096 }, { 15128, -12586, 17036 }, { 12455, 20909, 17541 }, { -23078, 18621, -4549 } },
+    { { -1741, -28525, 9127 }, { 9419, -28340, -2849 }, { -6779, -28336, -7151 }, { 10661, -27045, -7411 }, { 2610, -20683, 21573 }, { -25979, 5130, 14098 }, { -20594, -13733, 16950 }, { 8324, 18824, 21826 }, { -3462, 57, -15537 }, { 6326, 966, 15119 }, { 14864, -12514, 17268 }, { 12126, 20637, 18085 }, { -23562, 18073, -4267 } },
+    { { -1972, -28444, 9331 }, { 9510, -28272, -3205 }, { -7009, -28213, -7411 }, { 10734, -26993, -7494 }, { 2375, -21028, 21264 }, { -26193, 4586, 13888 }, { -20581, -14571, 16251 }, { 7647, 18897, 22010 }, { -3491, 60, -15512 }, { 6313, 901, 15130 }, { 14652, -12488, 17433 }, { 11791, 20427, 18540 }, { -23891, 17691, -4028 } },
+    { { -2087, -28366, 9542 }, { 9472, -28268, -3350 }, { -7054, -28148, -7612 }, { 10648, -27016, -7532 }, { 2277, -21347, 20955 }, { -26385, 4057, 13688 }, { -20653, -15264, 15507 }, { 7024, 18888, 22224 }, { -3513, 89, -15498 }, { 6330, 842, 15134 }, { 14544, -12534, 17540 }, { 11578, 20325, 18784 }, { -24088, 17470, -3821 } },
+    { { -2105, -28333, 9633 }, { 9311, -28324, -3322 }, { -6926, -28151, -7717 }, { 10415, -27100, -7559 }, { 2282, -21615, 20678 }, { -26557, 3653, 13468 }, { -20714, -15756, 14923 }, { 6634, 18721, 22484 }, { -3530, 133, -15481 }, { 6362, 810, 15144 }, { 14540, -12652, 17625 }, { 11300, 20340, 18936 }, { -24177, 17375, -3689 } },
+    { { -2052, -28335, 9639 }, { 9058, -28423, -3178 }, { -6581, -28227, -7742 }, { 10053, -27225, -7600 }, { 2358, -21800, 20474 }, { -26677, 3423, 13289 }, { -21463, -15896, 13661 }, { 5589, 19090, 22458 }, { -3570, 177, -15481 }, { 6404, 801, 15133 }, { 14587, -12794, 17666 }, { 11137, 20441, 18924 }, { -24110, 17473, -3659 } },
+    { { -2005, -28354, 9592 }, { 8747, -28533, -3058 }, { -6015, -28353, -7741 }, { 9539, -27394, -7653 }, { 2450, -21888, 20370 }, { -26739, 3397, 13171 }, { -21483, -15914, 13610 }, { 5714, 18782, 22685 }, { -3635, 185, -15497 }, { 6471, 794, 15125 }, { 14597, -12991, 17722 }, { 11199, 20580, 18736 }, { -23911, 17722, -3767 } },
+    { { -1913, -28370, 9565 }, { 8452, -28634, -2942 }, { -5130, -28561, -7613 }, { 8877, -27615, -7655 }, { 2507, -21899, 20350 }, { -26757, 3566, 13090 }, { -21251, -15781, 14119 }, { 6311, 18281, 22934 }, { -3728, 203, -15566 }, { 6530, 789, 15086 }, { 14580, -13248, 17822 }, { 11452, 20703, 18445 }, { -23647, 18034, -3947 } },
+    { { -1854, -28369, 9579 }, { 8221, -28707, -2879 }, { -4268, -28768, -7363 }, { 8236, -27839, -7562 }, { 2539, -21851, 20398 }, { -26747, 3883, 13020 }, { -20343, -15604, 15578 }, { 7775, 17277, 23260 }, { -3801, 233, -15599 }, { 6556, 787, 15070 }, { 14729, -13505, 17792 }, { 11902, 20657, 18211 }, { -23444, 18264, -4096 } },
+    { { -1763, -28351, 9650 }, { 8020, -28778, -2742 }, { -3719, -28928, -7024 }, { 7898, -27974, -7422 }, { 2586, -21717, 20535 }, { -26713, 4277, 12967 }, { -20129, -15217, 16226 }, { 8285, 17093, 23220 }, { -3868, 288, -15610 }, { 6611, 768, 15064 }, { 15018, -13688, 17574 }, { 12177, 20619, 18071 }, { -23387, 18322, -4167 } },
+    { { -1646, -28298, 9824 }, { 7925, -28822, -2549 }, { -3511, -29051, -6612 }, { 7977, -27996, -7251 }, { 2677, -21526, 20724 }, { -26678, 4683, 12899 }, { -19868, -14793, 16925 }, { 8747, 17047, 23085 }, { -3943, 364, -15625 }, { 6727, 730, 15051 }, { 15358, -13747, 17229 }, { 12145, 20699, 18002 }, { -23453, 18245, -4132 } },
+    { { -1451, -28176, 10197 }, { 7974, -28818, -2431 }, { -3454, -29162, -6137 }, { 8397, -27938, -6996 }, { 2789, -21365, 20875 }, { -26665, 5019, 12797 }, { -19704, -14428, 17424 }, { 8995, 17214, 22864 }, { -4024, 436, -15709 }, { 6842, 703, 15027 }, { 15682, -13694, 16881 }, { 12092, 20820, 17897 }, { -23580, 18102, -4035 } },
+    { { -1447, -27992, 10694 }, { 8098, -28795, -2293 }, { -3637, -29248, -5596 }, { 8916, -27849, -6705 }, { 2916, -21323, 20901 }, { -26686, 5204, 12679 }, { -19629, -14236, 17664 }, { 9032, 17532, 22606 }, { -4050, 527, -15656 }, { 6966, 644, 15080 }, { 16087, -13590, 16392 }, { 12014, 21026, 17708 }, { -23700, 17983, -3864 } },
+    { { -1384, -27695, 11449 }, { 8258, -28756, -2216 }, { -3812, -29308, -5146 }, { 9414, -27744, -6454 }, { 3087, -21463, 20732 }, { -26711, 5195, 12630 }, { -19555, -14230, 17752 }, { 8961, 17828, 22403 }, { -4039, 614, -15711 }, { 7056, 571, 15084 }, { 16346, -13472, 15990 }, { 11874, 21110, 17703 }, { -23817, 17886, -3588 } },
+    { { -1373, -27359, 12230 }, { 8322, -28736, -2235 }, { -4190, -29329, -4718 }, { 9986, -27606, -6179 }, { 3285, -21809, 20337 }, { -26706, 4992, 12724 }, { -19392, -14449, 17753 }, { 8876, 17919, 22363 }, { -3982, 681, -15783 }, { 7100, 499, 15072 }, { 16530, -13364, 15676 }, { 11690, 20999, 17955 }, { -24048, 17673, -3056 } },
+    { { -1440, -26980, 13039 }, { 8295, -28738, -2309 }, { -4589, -29325, -4360 }, { 10405, -27505, -5935 }, { 3478, -22290, 19775 }, { -26673, 4655, 12918 }, { -19949, -14825, 16800 }, { 7839, 18454, 22316 }, { -3884, 714, -15850 }, { 7104, 457, 15071 }, { 16737, -13263, 15345 }, { 11597, 20752, 18300 }, { -24271, 17440, -2606 } },
+    { { -1546, -26619, 13749 }, { 8264, -28752, -2250 }, { -4972, -29289, -4172 }, { 10596, -27470, -5755 }, { 3693, -22760, 19193 }, { -26609, 4270, 13181 }, { -19310, -15443, 16990 }, { 8130, 17872, 22682 }, { -3784, 712, -15896 }, { 7119, 423, 15096 }, { 16942, -13209, 15061 }, { 11775, 20322, 18664 }, { -24475, 17200, -2273 } },
+    { { -1600, -26418, 14126 }, { 8347, -28755, -1869 }, { -5215, -29249, -4160 }, { 10538, -27517, -5634 }, { 3952, -23091, 18740 }, { -26498, 3939, 13503 }, { -19495, -15917, 16328 }, { 7470, 17852, 22924 }, { -3720, 679, -15900 }, { 7111, 411, 15117 }, { 16920, -13195, 15067 }, { 12029, 19831, 19027 }, { -24628, 17018, -1959 } },
+    { { -1510, -26529, 13926 }, { 8423, -28760, -1378 }, { -5179, -29244, -4238 }, { 10256, -27645, -5531 }, { 4239, -23225, 18511 }, { -26364, 3698, 13830 }, { -19660, -16281, 15761 }, { 6921, 17759, 23167 }, { -3678, 617, -15887 }, { 7069, 459, 15120 }, { 16790, -13173, 15255 }, { 12109, 19609, 19206 }, { -24723, 16885, -1913 } },
+    { { -1245, -26863, 13297 }, { 8357, -28807, -569 }, { -4900, -29278, -4336 }, { 9913, -27793, -5411 }, { 4526, -23112, 18584 }, { -26226, 3599, 14116 }, { -19850, -16423, 15371 }, { 6540, 17692, 23329 }, { -3643, 554, -15868 }, { 7016, 539, 15124 }, { 16578, -13119, 15566 }, { 12050, 19728, 19122 }, { -24710, 16877, -2143 } },
+    { { -881, -27300, 12407 }, { 8164, -28866, 300 }, { -4495, -29319, -4491 }, { 9580, -27924, -5337 }, { 4780, -22770, 18939 }, { -26085, 3699, 14349 }, { -20053, -16185, 15360 }, { 6435, 17684, 23364 }, { -3593, 475, -15857 }, { 6929, 630, 15111 }, { 16317, -13107, 15952 }, { 12054, 20013, 18820 }, { -24610, 16959, -2601 } },
+    { { -534, -27713, 11475 }, { 7942, -28916, 898 }, { -4136, -29337, -4713 }, { 9319, -28010, -5347 }, { 4932, -22248, 19512 }, { -25941, 4010, 14525 }, { -20111, -15655, 15826 }, { 6715, 17699, 23273 }, { -3514, 411, -15858 }, { 6798, 716, 15087 }, { 15985, -13134, 16418 }, { 12144, 20212, 18547 }, { -24336, 17201, -3446 } },
+    { { -201, -28047, 10644 }, { 7832, -28937, 1157 }, { -4106, -29298, -4980 }, { 9318, -27989, -5458 }, { 4942, -21644, 20177 }, { -25824, 4473, 14598 }, { -20213, -14920, 16395 }, { 7054, 17885, 23029 }, { -3412, 349, -15880 }, { 6627, 825, 15065 }, { 15626, -13131, 16885 }, { 12341, 20586, 17998 }, { -23876, 17564, -4629 } },
+    { { -87, -28264, 10057 }, { 8016, -28895, 915 }, { -4267, -29225, -5262 }, { 9482, -27888, -5686 }, { 4766, -21032, 20855 }, { -25754, 5057, 14532 }, { -20388, -14038, 16949 }, { 7373, 18165, 22708 }, { -3307, 289, -15865 }, { 6541, 898, 15036 }, { 15223, -13056, 17336 }, { 12717, 20836, 17440 }, { -23637, 17631, -5520 } },
+    { { -87, -28420, 9609 }, { 8286, -28830, 438 }, { -4440, -29142, -5572 }, { 9654, -27774, -5951 }, { 4419, -20476, 21476 }, { -25744, 5709, 14305 }, { -20625, -13125, 17388 }, { 7600, 18521, 22343 }, { -3213, 219, -15851 }, { 6462, 951, 14995 }, { 14840, -12976, 17731 }, { 12890, 20958, 17164 }, { -23457, 17669, -6130 } },
+    { { -155, -28546, 9226 }, { 8596, -28742, -73 }, { -4719, -29031, -5911 }, { 9840, -27658, -6183 }, { 3975, -20027, 21980 }, { -25788, 6313, 13969 }, { -20911, -12416, 17566 }, { 7631, 18939, 21979 }, { -3127, 137, -15818 }, { 6374, 997, 14964 }, { 14507, -12885, 18034 }, { 12781, 21090, 17084 }, { -23235, 17792, -6601 } },
+    { { -325, -28633, 8948 }, { 8936, -28631, -631 }, { -5163, -28887, -6238 }, { 10137, -27498, -6413 }, { 3532, -19795, 22264 }, { -25888, 6714, 13591 }, { -21218, -11997, 17489 }, { 7521, 19287, 21713 }, { -3070, 72, -15786 }, { 6307, 1033, 14950 }, { 14329, -12752, 18158 }, { 12456, 21190, 17200 }, { -23010, 18011, -6792 } },
+    { { -575, -28668, 8820 }, { 9271, -28503, -1281 }, { -5669, -28715, -6582 }, { 10545, -27290, -6637 }, { 3102, -19812, 22312 }, { -26027, 6876, 13241 }, { -21337, -11908, 17405 }, { 7472, 19412, 21618 }, { -3051, 9, -15784 }, { 6243, 1071, 14936 }, { 14177, -12613, 18232 }, { 12126, 21146, 17487 }, { -22938, 18108, -6779 } },
+    { { -830, -28657, 8836 }, { 9555, -28377, -1854 }, { -6141, -28529, -6958 }, { 10957, -27082, -6822 }, { 2724, -20024, 22172 }, { -26186, 6812, 12958 }, { -21290, -12201, 17260 }, { 7361, 19415, 21653 }, { -3058, -51, -15761 }, { 6154, 1081, 14945 }, { 14014, -12536, 18351 }, { 11853, 20907, 17956 }, { -22967, 18121, -6645 } },
+    { { -1082, -28611, 8957 }, { 9754, -28274, -2330 }, { -6711, -28303, -7340 }, { 11361, -26890, -6920 }, { 2419, -20378, 21883 }, { -26357, 6548, 12745 }, { -21087, -12820, 17059 }, { 7187, 19313, 21802 }, { -3078, -78, -15701 }, { 6088, 1082, 14971 }, { 13761, -12458, 18574 }, { 11397, 20650, 18539 }, { -23174, 17913, -6486 } },
+    { { -1590, -28513, 9190 }, { 9812, -28218, -2730 }, { -7348, -28121, -7431 }, { 11598, -26751, -7060 }, { 2186, -20821, 21487 }, { -26529, 6131, 12595 }, { -20808, -13611, 16786 }, { 6980, 19105, 22052 }, { -3193, -10, -15476 }, { 6118, 1066, 15080 }, { 13550, -12391, 18774 }, { 10978, 20473, 18983 }, { -23596, 17489, -6112 } },
+    { { -1996, -28401, 9455 }, { 9726, -28220, -3003 }, { -7726, -28039, -7358 }, { 11637, -26699, -7194 }, { 2018, -21269, 21061 }, { -26669, 5671, 12513 }, { -20504, -14430, 16473 }, { 6765, 18834, 22350 }, { -3359, 86, -15323 }, { 6179, 1046, 15163 }, { 13393, -12385, 18973 }, { 10797, 20325, 19244 }, { -23996, 17090, -5668 } },
+    { { -2153, -28331, 9629 }, { 9482, -28290, -3128 }, { -7724, -28070, -7242 }, { 11443, -26740, -7351 }, { 1939, -21664, 20662 }, { -26763, 5239, 12502 }, { -20354, -15152, 16005 }, { 6415, 18654, 22602 }, { -3541, 175, -15251 }, { 6235, 1010, 15207 }, { 13265, -12448, 19168 }, { 10534, 20225, 19493 }, { -24175, 16955, -5298 } },
+    { { -2165, -28310, 9687 }, { 9146, -28386, -3255 }, { -7383, -28192, -7120 }, { 10914, -26886, -7616 }, { 1976, -22018, 20281 }, { -26811, 4841, 12558 }, { -20296, -15717, 15526 }, { 6126, 18470, 22833 }, { -3740, 240, -15247 }, { 6315, 945, 15210 }, { 13281, -12565, 19193 }, { 10090, 20095, 19859 }, { -24242, 16974, -4918 } },
+    { { -2144, -28317, 9672 }, { 8819, -28468, -3435 }, { -6881, -28350, -6993 }, { 10213, -27074, -7916 }, { 2107, -22329, 19924 }, { -26812, 4496, 12685 }, { -20355, -16067, 15084 }, { 5919, 18314, 23012 }, { -3954, 278, -15274 }, { 6420, 867, 15198 }, { 13450, -12724, 19060 }, { 9666, 19876, 20286 }, { -24327, 16960, -4532 } },
+    { { -2142, -28305, 9707 }, { 8557, -28540, -3499 }, { -6256, -28549, -6769 }, { 9521, -27263, -8127 }, { 2296, -22588, 19609 }, { -26770, 4218, 12867 }, { -21140, -16128, 13890 }, { 4935, 18752, 22892 }, { -4161, 322, -15263 }, { 6535, 799, 15202 }, { 13615, -12962, 18929 }, { 9305, 19756, 20570 }, { -24364, 17002, -4164 } },
+    { { -2114, -28270, 9816 }, { 8330, -28610, -3476 }, { -5504, -28770, -6479 }, { 8855, -27470, -8184 }, { 2522, -22765, 19375 }, { -26704, 4006, 13070 }, { -21083, -16193, 13903 }, { 5241, 18444, 23074 }, { -4349, 386, -15242 }, { 6631, 738, 15202 }, { 13772, -13241, 18809 }, { 9190, 19620, 20751 }, { -24290, 17170, -3901 } },
+    { { -1983, -28248, 9905 }, { 8076, -28705, -3286 }, { -4650, -28983, -6193 }, { 8229, -27698, -8069 }, { 2757, -22816, 19283 }, { -26631, 3859, 13263 }, { -20154, -16283, 15123 }, { 6835, 17354, 23497 }, { -4504, 463, -15224 }, { 6720, 680, 15190 }, { 13933, -13502, 18686 }, { 9225, 19520, 20829 }, { -24132, 17452, -3616 } },
+    { { -1670, -28240, 9986 }, { 7834, -28804, -2998 }, { -3746, -29164, -5954 }, { 7765, -27898, -7834 }, { 2923, -22728, 19362 }, { -26563, 3827, 13407 }, { -19906, -16089, 15649 }, { 7605, 16820, 23648 }, { -4612, 541, -15272 }, { 6803, 636, 15149 }, { 14158, -13718, 18489 }, { 9318, 19477, 20828 }, { -23853, 17893, -3292 } },
+    { { -1357, -28195, 10158 }, { 7651, -28884, -2684 }, { -3134, -29308, -5589 }, { 7705, -28000, -7524 }, { 2999, -22568, 19537 }, { -26523, 3874, 13473 }, { -19619, -15824, 16270 }, { 8401, 16327, 23725 }, { -4706, 656, -15300 }, { 6900, 596, 15138 }, { 14453, -13823, 18208 }, { 9355, 19592, 20704 }, { -23613, 18265, -2971 } },
+    { { -1224, -28053, 10562 }, { 7638, -28898, -2563 }, { -2901, -29423, -5088 }, { 8011, -27996, -7213 }, { 2981, -22418, 19712 }, { -26510, 3956, 13475 }, { -19295, -15589, 16873 }, { 9100, 15922, 23742 }, { -4777, 783, -15293 }, { 6996, 555, 15173 }, { 14947, -13812, 17655 }, { 9366, 19940, 20363 }, { -23435, 18524, -2764 } },
+    { { -1152, -27812, 11189 }, { 7695, -28877, -2629 }, { -2802, -29517, -4570 }, { 8433, -27941, -6940 }, { 2878, -22346, 19808 }, { -26520, 4037, 13431 }, { -19153, -15417, 17190 }, { 9399, 15807, 23702 }, { -4860, 916, -15307 }, { 7094, 499, 15205 }, { 15447, -13768, 17057 }, { 9446, 20140, 20129 }, { -23393, 18610, -2539 } },
+    { { -1186, -27474, 11991 }, { 7731, -28838, -2937 }, { -2877, -29578, -4110 }, { 8880, -27855, -6726 }, { 2732, -22408, 19759 }, { -26546, 4062, 13373 }, { -19076, -15388, 17301 }, { 9451, 15853, 23650 }, { -4916, 1058, -15349 }, { 7184, 417, 15196 }, { 15910, -13754, 16503 }, { 9448, 20085, 20182 }, { -23587, 18410, -2177 } },
+    { { -1312, -27038, 12932 }, { 7754, -28789, -3330 }, { -3163, -29609, -3646 }, { 9457, -27703, -6568 }, { 2616, -22608, 19546 }, { -26579, 3960, 13337 }, { -18935, -15586, 17278 }, { 9423, 15913, 23622 }, { -4937, 1179, -15412 }, { 7249, 336, 15199 }, { 16379, -13780, 15946 }, { 9555, 19827, 20386 }, { -23804, 18163, -1864 } },
+    { { -1444, -26627, 13744 }, { 7784, -28754, -3553 }, { -3560, -29612, -3234 }, { 10051, -27514, -6477 }, { 2614, -22889, 19217 }, { -26595, 3741, 13369 }, { -18826, -15945, 17069 }, { 9275, 15928, 23670 }, { -4972, 1259, -15464 }, { 7274, 271, 15210 }, { 16924, -13823, 15348 }, { 9634, 19559, 20607 }, { -24012, 17918, -1544 } },
+    { { -1434, -26377, 14219 }, { 7821, -28744, -3553 }, { -3742, -29610, -3036 }, { 10419, -27391, -6417 }, { 2792, -23146, 18881 }, { -26574, 3435, 13492 }, { -18927, -16291, 16624 }, { 8919, 15942, 23797 }, { -5015, 1280, -15544 }, { 7287, 226, 15190 }, { 17313, -13890, 14984 }, { 9702, 19295, 20823 }, { -24238, 17637, -1205 } },
+    { { -1364, -26301, 14366 }, { 7924, -28748, -3280 }, { -3697, -29617, -3031 }, { 10476, -27384, -6354 }, { 3144, -23289, 18648 }, { -26498, 3100, 13719 }, { -18966, -16563, 16308 }, { 8741, 15776, 23973 }, { -5007, 1265, -15589 }, { 7252, 221, 15183 }, { 17780, -13989, 14611 }, { 9735, 19086, 20999 }, { -24313, 17538, -1137 } },
+    { { -1227, -26392, 14211 }, { 8039, -28772, -2747 }, { -3570, -29618, -3167 }, { 10306, -27462, -6293 }, { 3579, -23271, 18592 }, { -26382, 2839, 13998 }, { -19023, -16659, 16144 }, { 8709, 15526, 24147 }, { -4946, 1214, -15598 }, { 7203, 242, 15173 }, { 18413, -14086, 14072 }, { 9844, 19010, 21017 }, { -24189, 17696, -1319 } },
+    { { -1042, -26630, 13775 }, { 8022, -28825, -2178 }, { -3409, -29610, -3411 }, { 9917, -27611, -6268 }, { 4001, -23064, 18762 }, { -26237, 2736, 14287 }, { -19206, -16481, 16108 }, { 8694, 15358, 24260 }, { -4852, 1162, -15582 }, { 7132, 284, 15150 }, { 18882, -14242, 13708 }, { 10070, 19187, 20747 }, { -23951, 17975, -1798 } },
+    { { -948, -26968, 13109 }, { 7978, -28863, -1809 }, { -3307, -29578, -3769 }, { 9369, -27792, -6311 }, { 4276, -22678, 19168 }, { -26100, 2832, 14518 }, { -19402, -16093, 16266 }, { 8755, 15328, 24257 }, { -4742, 1100, -15532 }, { 7046, 341, 15131 }, { 19049, -14429, 13642 }, { 10274, 19469, 20382 }, { -23602, 18368, -2357 } },
+    { { -877, -27346, 12306 }, { 7944, -28892, -1455 }, { -3241, -29529, -4191 }, { 8747, -27972, -6408 }, { 4385, -22212, 19682 }, { -26016, 3044, 14626 }, { -19394, -15613, 16736 }, { 9081, 15299, 24155 }, { -4628, 1038, -15451 }, { 6963, 408, 15140 }, { 18974, -14586, 13818 }, { 10410, 19812, 19978 }, { -23344, 18611, -2943 } },
+    { { -783, -27729, 11423 }, { 7883, -28925, -1092 }, { -3235, -29457, -4671 }, { 8179, -28110, -6553 }, { 4485, -21764, 20155 }, { -26007, 3209, 14606 }, { -19491, -15107, 17084 }, { 9294, 15324, 24058 }, { -4525, 955, -15369 }, { 6896, 493, 15148 }, { 18779, -14673, 14083 }, { 10487, 20173, 19572 }, { -23278, 18623, -3367 } },
+    { { -828, -28064, 10569 }, { 7773, -28964, -813 }, { -3392, -29369, -5096 }, { 7798, -28179, -6717 }, { 4454, -21496, 20447 }, { -26000, 3368, 14584 }, { -19581, -14811, 17241 }, { 9330, 15458, 23958 }, { -4432, 852, -15251 }, { 6824, 594, 15188 }, { 18176, -14625, 14681 }, { 10488, 20360, 19377 }, { -23182, 18702, -3586 } },
+    { { -1102, -28326, 9819 }, { 7614, -29009, -707 }, { -3785, -29252, -5475 }, { 7612, -28183, -6910 }, { 4400, -21252, 20712 }, { -26029, 3507, 14499 }, { -19618, -14562, 17410 }, { 9395, 15586, 23850 }, { -4362, 725, -15044 }, { 6781, 688, 15318 }, { 16663, -14356, 16157 }, { 10810, 20249, 19316 }, { -22850, 19072, -3759 } },
+};
+// Mixamo "Jab Cross": a left jab (row 12) then a right cross (row 20). Arms turned clear of his body where the source passed through it.
+static const Vec3s sGdfClipFistJabCross[60][13] = {
+    { { -4473, -23406, 18225 }, { 13439, -25798, -7339 }, { -16147, -25263, -1027 }, { 11871, -22981, -15197 }, { 6320, -20767, 20708 }, { -8977, 24416, 14942 }, { -12537, -22614, 15213 }, { 5248, 21317, 20446 }, { -7926, 1214, -14072 }, { 10949, 355, 16608 }, { 16663, -14356, 16157 }, { 23669, 18089, 3545 }, { -26238, 14008, 3918 } },
+    { { -5133, -23003, 18561 }, { 13914, -25423, -7752 }, { -16273, -25175, -1193 }, { 11964, -22788, -15413 }, { 6543, -21080, 20319 }, { -9193, 24124, 15281 }, { -12587, -22635, 15141 }, { 5025, 21175, 20649 }, { -7943, 1155, -14137 }, { 10993, 349, 16571 }, { 16495, -14309, 16326 }, { 23492, 18231, 3970 }, { -26032, 14394, 3893 } },
+    { { -5950, -22159, 19328 }, { 14723, -24821, -8194 }, { -16493, -25016, -1473 }, { 12094, -22566, -15637 }, { 6883, -21449, 19814 }, { -9468, 23769, 15665 }, { -12729, -22632, 15025 }, { 4658, 21100, 20811 }, { -7917, 1032, -14193 }, { 11045, 399, 16547 }, { 16555, -14203, 16295 }, { 23328, 18318, 4502 }, { -25897, 14652, 3832 } },
+    { { -6631, -20988, 20385 }, { 15471, -24139, -8830 }, { -16790, -24787, -1920 }, { 12228, -22326, -15875 }, { 7473, -22091, 18871 }, { -9982, 23112, 16316 }, { -12951, -22701, 14729 }, { 4066, 20805, 21227 }, { -7809, 826, -14220 }, { 11146, 490, 16535 }, { 16992, -14099, 15909 }, { 23161, 18276, 5438 }, { -25863, 14638, 4104 } },
+    { { -7253, -19990, 21161 }, { 16175, -23418, -9484 }, { -17226, -24380, -2982 }, { 12307, -22338, -15798 }, { 8189, -22644, 17894 }, { -10575, 22417, 16900 }, { -13353, -22716, 14341 }, { 3328, 20514, 21635 }, { -7533, 594, -14174 }, { 11139, 602, 16533 }, { 17344, -14070, 15580 }, { 22630, 18473, 6829 }, { -25885, 14471, 4535 } },
+    { { -7765, -19484, 21449 }, { 16859, -22787, -9825 }, { -17567, -23926, -4350 }, { 12079, -22579, -15630 }, { 8874, -22945, 17169 }, { -11149, 21740, 17409 }, { -13853, -22750, 13803 }, { 2664, 20070, 22138 }, { -7125, 409, -14048 }, { 10955, 695, 16518 }, { 17468, -14134, 15404 }, { 21666, 18948, 8459 }, { -25843, 14432, 4882 } },
+    { { -8032, -19576, 21267 }, { 17441, -22383, -9737 }, { -17806, -23431, -5823 }, { 11495, -22971, -15499 }, { 9304, -22856, 17060 }, { -11502, 21220, 17816 }, { -14488, -22811, 13029 }, { 2139, 19286, 22880 }, { -6604, 282, -13858 }, { 10519, 739, 16481 }, { 17292, -14237, 15413 }, { 20271, 19507, 10419 }, { -25710, 14608, 5060 } },
+    { { -7952, -20109, 20794 }, { 17692, -22429, -9161 }, { -18069, -22805, -7311 }, { 10611, -23454, -15404 }, { 9200, -22237, 17913 }, { -11443, 20842, 18294 }, { -15338, -22867, 11909 }, { 1712, 18049, 23902 }, { -5967, 190, -13669 }, { 9769, 716, 16425 }, { 16995, -14302, 15381 }, { 18614, 20113, 12207 }, { -25430, 15058, 5153 } },
+    { { -7443, -20792, 20305 }, { 17278, -23132, -8147 }, { -18373, -22073, -8672 }, { 9459, -23897, -15474 }, { 8343, -20901, 19838 }, { -10892, 20352, 19161 }, { -16490, -22858, 10276 }, { 1241, 16363, 25114 }, { -5259, 147, -13575 }, { 8693, 623, 16354 }, { 16749, -14320, 15102 }, { 17386, 20936, 12626 }, { -24862, 15960, 5211 } },
+    { { -6586, -21358, 20011 }, { 16077, -24335, -7025 }, { -18785, -21361, -9529 }, { 8400, -24093, -15778 }, { 6584, -18656, 22552 }, { -9975, 19430, 20566 }, { -17741, -22809, 8064 }, { 857, 14326, 26345 }, { -4671, 243, -13641 }, { 7381, 474, 16255 }, { 16900, -14339, 14239 }, { 17376, 21531, 11597 }, { -23933, 17330, 5185 } },
+    { { -6078, -21842, 19646 }, { 14717, -25430, -6059 }, { -19400, -20905, -9307 }, { 7467, -23570, -16992 }, { 3990, -15554, 25341 }, { -8973, 17984, 22273 }, { -19520, -22335, 4484 }, { -370, 12615, 27217 }, { -4530, 562, -13834 }, { 6127, 257, 16113 }, { 16993, -14399, 13438 }, { 18832, 21070, 10070 }, { -22654, 18989, 5119 } },
+    { { -5947, -21811, 19721 }, { 13792, -25929, -6120 }, { -19946, -20871, -8157 }, { 6566, -22315, -18945 }, { 1134, -12403, 27293 }, { -8133, 16535, 23674 }, { -20468, -21904, 1136 }, { -367, 11348, 27769 }, { -5135, 1093, -14097 }, { 5451, -4, 15929 }, { 16765, -14402, 13167 }, { 21083, 19330, 9047 }, { -20971, 20824, 5156 } },
+    { { -6276, -21228, 20248 }, { 12830, -26150, -7179 }, { -19933, -21463, -6483 }, { 5523, -20397, -21295 }, { -941, -10481, 28094 }, { -7644, 15796, 24332 }, { -21153, -21228, -1377 }, { 1060, 11062, 27866 }, { -6550, 1717, -14422 }, { 5883, -224, 15722 }, { 16509, -14190, 13233 }, { 22602, 17448, 9205 }, { -18941, 22580, 5601 } },
+    { { -5934, -20758, 20830 }, { 11520, -26334, -8589 }, { -19119, -22552, -5085 }, { 4400, -18026, -23573 }, { -1234, -10429, 28102 }, { -7603, 15815, 24333 }, { -21298, -21118, -682 }, { 5735, 11639, 27049 }, { -8549, 2266, -14794 }, { 7697, -337, 15599 }, { 16669, -13813, 13318 }, { 22541, 16815, 10447 }, { -17589, 23780, 5015 } },
+    { { -4727, -20463, 21422 }, { 9602, -26670, -9823 }, { -17476, -23957, -4547 }, { 3085, -15799, -25316 }, { 792, -12318, 27343 }, { -7757, 16262, 23987 }, { -20507, -21619, 3480 }, { 12666, 12467, 24169 }, { -10717, 2629, -15139 }, { 10709, -360, 15696 }, { 17060, -13568, 13517 }, { 22002, 17215, 10933 }, { -16181, 24911, 4194 } },
+    { { -3453, -20432, 21694 }, { 7756, -26977, -10587 }, { -15243, -25417, -4650 }, { 1302, -14209, -26390 }, { 4942, -15604, 25142 }, { -7616, 16809, 23653 }, { -19603, -20690, 9363 }, { 17586, 13150, 20441 }, { -12615, 2807, -15365 }, { 14331, -424, 16055 }, { 17653, -13595, 13369 }, { 22572, 17569, 9047 }, { -14124, 26390, 2024 } },
+    { { -2612, -20541, 21708 }, { 6398, -27209, -10897 }, { -13399, -26369, -5013 }, { -319, -13982, -26541 }, { 10017, -18671, 21238 }, { -7032, 16894, 23773 }, { -16842, -18388, 16680 }, { 20548, 12859, 17675 }, { -13912, 2893, -15412 }, { 17911, -687, 16544 }, { 18569, -13781, 12791 }, { 23612, 17899, 4702 }, { -11903, 27461, -2059 } },
+    { { -2168, -20771, 21537 }, { 5497, -27406, -10895 }, { -12458, -26792, -5197 }, { -1116, -14657, -26152 }, { 16405, -20459, 14571 }, { -6336, 15946, 24608 }, { -11809, -12600, 24531 }, { 24158, 12585, 12570 }, { -14573, 2979, -15303 }, { 20958, -1075, 16949 }, { 19796, -14004, 11862 }, { 23008, 19250, -192 }, { -8923, 28140, -5342 } },
+    { { -1694, -21018, 21340 }, { 4710, -27606, -10757 }, { -12221, -26890, -5251 }, { -1254, -15399, -25716 }, { 19110, -20732, 10247 }, { -4635, 14074, 26085 }, { -4957, -9144, 28139 }, { 21520, 10442, 18107 }, { -14911, 3109, -15154 }, { 23158, -1428, 17176 }, { 21110, -14240, 10832 }, { 21281, 20969, -2725 }, { -6725, 28669, -5731 } },
+    { { -985, -21176, 21227 }, { 3895, -27797, -10589 }, { -11962, -26991, -5331 }, { -1463, -15634, -25563 }, { 19937, -20943, 7994 }, { -4385, 14193, 26064 }, { 1280, -7137, 29110 }, { 17503, 7520, 23175 }, { -15254, 3272, -15112 }, { 24367, -1657, 17204 }, { 22493, -14407, 9705 }, { 20104, 21938, -3816 }, { -8596, 28214, -5485 } },
+    { { -322, -21240, 21184 }, { 3313, -27947, -10393 }, { -11421, -27209, -5406 }, { -1898, -15454, -25643 }, { 19629, -21295, 7824 }, { -5240, 15786, 24967 }, { 2737, -9055, 28470 }, { 16308, 7213, 24125 }, { -15585, 3410, -15221 }, { 24578, -1786, 17065 }, { 23526, -14458, 8897 }, { 20125, 21813, -4376 }, { -13670, 26145, -5441 } },
+    { { -109, -21271, 21155 }, { 3253, -28039, -10161 }, { -10944, -27427, -5290 }, { -2271, -15242, -25739 }, { 18646, -21629, 9193 }, { -6252, 17631, 23453 }, { 160, -15082, 25933 }, { 17683, 10754, 21718 }, { -15639, 3471, -15386 }, { 23918, -1876, 16850 }, { 23780, -14488, 8833 }, { 20913, 21072, -4314 }, { -19650, 22394, -3520 } },
+    { { -515, -21335, 21085 }, { 3764, -28071, -9893 }, { -11057, -27456, -4892 }, { -2085, -15304, -25718 }, { 17315, -21772, 11232 }, { -6940, 18902, 22238 }, { -3164, -21002, 21188 }, { 18690, 14126, 18739 }, { -15227, 3460, -15489 }, { 22595, -1929, 16658 }, { 23447, -14597, 9353 }, { 21703, 20427, -3422 }, { -23790, 18262, 732 } },
+    { { -1397, -21399, 20979 }, { 4658, -28047, -9576 }, { -12104, -27103, -4351 }, { -1032, -15745, -25515 }, { 15773, -21755, 13339 }, { -7409, 19672, 21403 }, { -6219, -25166, 15100 }, { 18450, 15908, 17508 }, { -14398, 3395, -15497 }, { 20820, -1925, 16523 }, { 22674, -14791, 10216 }, { 22295, 19978, -1957 }, { -25476, 15099, 4796 } },
+    { { -2480, -21386, 20892 }, { 5660, -27983, -9215 }, { -13707, -26376, -4053 }, { 433, -16649, -24952 }, { 14059, -21724, 15179 }, { -7950, 20705, 20202 }, { -7663, -26197, 12450 }, { 16150, 16171, 19433 }, { -13323, 3272, -15456 }, { 18731, -1863, 16436 }, { 21232, -14963, 11662 }, { 22955, 19313, -277 }, { -26125, 13010, 6942 } },
+    { { -3676, -21203, 20903 }, { 6749, -27869, -8819 }, { -15481, -25387, -3982 }, { 2030, -17742, -24106 }, { 12268, -21528, 16913 }, { -8348, 21695, 18964 }, { -9225, -26790, 9860 }, { 14319, 17099, 20065 }, { -12111, 3076, -15386 }, { 16510, -1755, 16381 }, { 19253, -14996, 13623 }, { 23575, 18495, 1459 }, { -26483, 12027, 7348 } },
+    { { -4976, -20892, 20947 }, { 7992, -27688, -8335 }, { -17109, -24288, -4170 }, { 3894, -18886, -22982 }, { 10444, -21305, 18358 }, { -8625, 22680, 17642 }, { -10378, -26690, 8941 }, { 12182, 17757, 20887 }, { -10830, 2805, -15267 }, { 14443, -1600, 16344 }, { 17424, -14881, 15447 }, { 23745, 18094, 2966 }, { -26520, 12205, 6910 } },
+    { { -6175, -20584, 20932 }, { 9283, -27469, -7698 }, { -18277, -23325, -4680 }, { 5530, -20043, -21627 }, { 8720, -21140, 19418 }, { -8769, 23609, 16301 }, { -12162, -25788, 9330 }, { 9142, 18551, 21732 }, { -9624, 2480, -15111 }, { 12792, -1401, 16314 }, { 16117, -14692, 16775 }, { 23645, 18039, 3939 }, { -26301, 13051, 6159 } },
+    { { -6912, -20337, 20944 }, { 10348, -27300, -6903 }, { -18855, -22744, -5218 }, { 6933, -20914, -20360 }, { 7257, -21117, 20035 }, { -8796, 24391, 15090 }, { -11942, -25543, 10243 }, { 8215, 19070, 21653 }, { -8680, 2170, -14958 }, { 11679, -1186, 16289 }, { 15323, -14510, 17602 }, { 23847, 17591, 4676 }, { -26104, 13804, 5297 } },
+    { { -6993, -20109, 21136 }, { 11008, -27260, -5975 }, { -18592, -22880, -5556 }, { 7865, -21585, -19293 }, { 6200, -21308, 20187 }, { -8762, 24954, 14161 }, { -13371, -24645, 10670 }, { 5702, 19789, 21816 }, { -8082, 1955, -14812 }, { 11081, -1008, 16262 }, { 14884, -14403, 18056 }, { 24468, 16434, 5592 }, { -26146, 13932, 4720 } },
+    { { -6686, -19891, 21439 }, { 11470, -27303, -4795 }, { -17691, -23598, -5492 }, { 8293, -22127, -18483 }, { 5660, -21731, 19893 }, { -8752, 25236, 13657 }, { -12743, -24705, 11281 }, { 5548, 19875, 21776 }, { -7762, 1845, -14631 }, { 10889, -915, 16243 }, { 14596, -14383, 18316 }, { 25043, 15140, 6606 }, { -26393, 13445, 4762 } },
+    { { -6239, -19634, 21808 }, { 11830, -27359, -3395 }, { -17216, -24059, -4979 }, { 8972, -22283, -17971 }, { 5614, -22301, 19265 }, { -8807, 25215, 13661 }, { -13714, -24264, 11099 }, { 3781, 20109, 21939 }, { -7606, 1764, -14408 }, { 10921, -878, 16259 }, { 14721, -14400, 18172 }, { 25167, 14506, 7495 }, { -26476, 12979, 5532 } },
+    { { -5832, -19450, 22083 }, { 12041, -27419, -1788 }, { -17353, -24111, -4184 }, { 9627, -22129, -17822 }, { 5890, -22872, 18499 }, { -8887, 24935, 14117 }, { -13645, -24280, 11149 }, { 3388, 20073, 22036 }, { -7562, 1658, -14221 }, { 11052, -824, 16344 }, { 15287, -14451, 17607 }, { 24882, 14598, 8235 }, { -26304, 12885, 6486 } },
+    { { -5432, -19393, 22235 }, { 12088, -27454, -409 }, { -17853, -23843, -3572 }, { 10521, -22299, -17089 }, { 6276, -23294, 17833 }, { -8922, 24516, 14812 }, { -12603, -24645, 11567 }, { 4357, 19938, 21989 }, { -7631, 1544, -14133 }, { 11218, -700, 16478 }, { 16002, -14527, 16898 }, { 24517, 14924, 8729 }, { -26089, 13022, 7055 } },
+    { { -4925, -19558, 22209 }, { 11970, -27507, 318 }, { -18121, -23696, -3181 }, { 11232, -22665, -16129 }, { 6629, -23474, 17465 }, { -8880, 24122, 15469 }, { -12535, -24528, 11885 }, { 4516, 20099, 21809 }, { -7722, 1449, -14053 }, { 11348, -567, 16588 }, { 16748, -14643, 16148 }, { 24335, 15222, 8724 }, { -25932, 13296, 7125 } },
+    { { -4418, -19942, 21972 }, { 11776, -27592, 101 }, { -18030, -23802, -2892 }, { 11543, -23084, -15293 }, { 6812, -23370, 17533 }, { -8722, 23964, 15801 }, { -13255, -23998, 12182 }, { 4012, 20592, 21444 }, { -7706, 1415, -13948 }, { 11343, -478, 16627 }, { 17548, -14771, 15336 }, { 24217, 15774, 8045 }, { -25846, 13687, 6680 } },
+    { { -4257, -20592, 21397 }, { 11911, -27514, -1047 }, { -17608, -24144, -2649 }, { 11428, -23546, -14662 }, { 6740, -22989, 18057 }, { -8434, 24189, 15612 }, { -13308, -23665, 12762 }, { 4367, 21174, 20798 }, { -7557, 1435, -13871 }, { 11171, -451, 16616 }, { 18231, -14818, 14607 }, { 24019, 16592, 6915 }, { -25857, 14064, 5798 } },
+    { { -4475, -21231, 20718 }, { 12604, -27076, -2834 }, { -16942, -24639, -2421 }, { 10931, -24013, -14280 }, { 6441, -22378, 18914 }, { -8062, 24775, 14873 }, { -12644, -23556, 13610 }, { 5562, 21646, 20013 }, { -7341, 1479, -13831 }, { 10903, -473, 16594 }, { 18535, -14800, 14202 }, { 23924, 17151, 5789 }, { -25954, 14288, 4716 } },
+    { { -4983, -22164, 19594 }, { 13395, -26390, -4916 }, { -16245, -25112, -2340 }, { 10266, -24462, -14008 }, { 5998, -21636, 19898 }, { -7665, 25552, 13723 }, { -12800, -23171, 14116 }, { 5860, 22151, 19365 }, { -7054, 1538, -13794 }, { 10605, -500, 16570 }, { 18675, -14750, 13940 }, { 24140, 17129, 4884 }, { -26093, 14361, 3592 } },
+    { { -5481, -23319, 18061 }, { 13930, -25731, -6626 }, { -15742, -25411, -2547 }, { 9634, -24925, -13635 }, { 5461, -20868, 20849 }, { -7292, 26337, 12378 }, { -13174, -22791, 14387 }, { 5902, 22522, 18918 }, { -6658, 1603, -13718 }, { 10265, -526, 16544 }, { 18733, -14683, 13749 }, { 24632, 16579, 4287 }, { -26186, 14410, 2574 } },
+    { { -5787, -24457, 16382 }, { 14088, -25406, -7489 }, { -15589, -25446, -3077 }, { 8839, -25313, -13459 }, { 4876, -20153, 21681 }, { -6996, 26989, 11074 }, { -13824, -22382, 14421 }, { 5582, 22728, 18770 }, { -6177, 1653, -13620 }, { 9842, -551, 16519 }, { 18714, -14608, 13634 }, { 25146, 15844, 4077 }, { -26205, 14496, 1778 } },
+    { { -5952, -25355, 14889 }, { 14033, -25404, -7596 }, { -16037, -25095, -3610 }, { 8493, -25484, -13358 }, { 4312, -19544, 22348 }, { -6824, 27438, 10029 }, { -14380, -22095, 14318 }, { 5202, 22694, 18919 }, { -5716, 1665, -13559 }, { 9357, -544, 16500 }, { 18627, -14532, 13594 }, { 25445, 15326, 4201 }, { -26196, 14576, 1150 } },
+    { { -5986, -25771, 14144 }, { 13987, -25413, -7652 }, { -16827, -24523, -3933 }, { 8740, -25437, -13288 }, { 3839, -19081, 22829 }, { -6800, 27665, 9403 }, { -14807, -21998, 14029 }, { 4682, 22456, 19335 }, { -5394, 1621, -13573 }, { 8902, -499, 16487 }, { 18480, -14463, 13632 }, { 25451, 15261, 4400 }, { -26171, 14655, 567 } },
+    { { -6097, -25733, 14165 }, { 14268, -25240, -7706 }, { -17581, -23959, -4109 }, { 9235, -25247, -13315 }, { 3513, -18819, 23098 }, { -6932, 27675, 9277 }, { -15086, -22110, 13549 }, { 3955, 22051, 19952 }, { -5299, 1511, -13635 }, { 8599, -437, 16481 }, { 18277, -14407, 13751 }, { 25213, 15664, 4352 }, { -26146, 14709, 134 } },
+    { { -6319, -25433, 14602 }, { 14680, -24965, -7827 }, { -17967, -23685, -4026 }, { 9652, -24910, -13651 }, { 3417, -18833, 23101 }, { -7220, 27472, 9652 }, { -15160, -22426, 12932 }, { 3077, 21533, 20661 }, { -5439, 1350, -13697 }, { 8525, -374, 16477 }, { 18019, -14371, 13960 }, { 24883, 16282, 3963 }, { -26207, 14599, 237 } },
+    { { -6311, -25136, 15112 }, { 14944, -24738, -8043 }, { -17906, -23774, -3765 }, { 9909, -24522, -14160 }, { 3641, -19186, 22773 }, { -7650, 27054, 10467 }, { -14899, -22892, 12408 }, { 2301, 20912, 21386 }, { -5731, 1188, -13740 }, { 8669, -293, 16478 }, { 17557, -14382, 14467 }, { 24619, 16762, 3596 }, { -26371, 14258, 1129 } },
+    { { -6115, -24794, 15743 }, { 14974, -24639, -8289 }, { -17586, -24057, -3462 }, { 10048, -24218, -14579 }, { 4201, -19838, 22109 }, { -8167, 26445, 11573 }, { -15402, -23027, 11512 }, { 573, 20550, 21850 }, { -6047, 1061, -13783 }, { 8948, -175, 16500 }, { 17010, -14446, 15104 }, { 24441, 16969, 3832 }, { -26488, 13851, 2562 } },
+    { { -6052, -24465, 16274 }, { 14993, -24643, -8240 }, { -17252, -24334, -3194 }, { 10197, -24012, -14813 }, { 5003, -20624, 21205 }, { -8682, 25723, 12766 }, { -15012, -23286, 11509 }, { 165, 20123, 22250 }, { -6304, 978, -13828 }, { 9279, -37, 16564 }, { 16576, -14525, 15623 }, { 24176, 17087, 4855 }, { -26419, 13644, 3986 } },
+    { { -6161, -24094, 16779 }, { 15026, -24725, -7928 }, { -17045, -24524, -2840 }, { 10437, -23941, -14761 }, { 5889, -21321, 20266 }, { -9100, 25018, 13831 }, { -14049, -23523, 12219 }, { 903, 19918, 22416 }, { -6502, 941, -13850 }, { 9642, 94, 16656 }, { 16215, -14558, 16069 }, { 23618, 17444, 6157 }, { -26211, 13701, 5027 } },
+    { { -6208, -23482, 17609 }, { 15114, -24826, -7432 }, { -16770, -24753, -2457 }, { 10561, -23981, -14607 }, { 6704, -21747, 19548 }, { -9344, 24488, 14595 }, { -14277, -23156, 12649 }, { 799, 20337, 22040 }, { -6690, 945, -13818 }, { 10048, 185, 16739 }, { 16002, -14546, 16388 }, { 22852, 18144, 6971 }, { -25992, 13868, 5664 } },
+    { { -6065, -22880, 18432 }, { 15056, -24954, -7115 }, { -16443, -25005, -2089 }, { 10638, -24062, -14417 }, { 7324, -21818, 19244 }, { -9377, 24257, 14955 }, { -13811, -22859, 13665 }, { 1926, 20978, 21359 }, { -6892, 980, -13733 }, { 10456, 228, 16793 }, { 16326, -14562, 16174 }, { 22211, 18962, 6863 }, { -25855, 14028, 5891 } },
+    { { -5748, -22393, 19118 }, { 14843, -25167, -6806 }, { -16149, -25222, -1742 }, { 10720, -24141, -14222 }, { 7703, -21555, 19392 }, { -9226, 24348, 14902 }, { -12321, -22772, 15153 }, { 4380, 21604, 20349 }, { -7096, 1038, -13638 }, { 10776, 233, 16825 }, { 16946, -14609, 15665 }, { 22003, 19505, 5950 }, { -25845, 14177, 5575 } },
+    { { -5389, -22132, 19522 }, { 14507, -25438, -6517 }, { -15893, -25408, -1356 }, { 10774, -24165, -14141 }, { 7860, -21055, 19872 }, { -8965, 24677, 14514 }, { -11823, -22368, 16120 }, { 5681, 22422, 19104 }, { -7295, 1112, -13583 }, { 10962, 218, 16853 }, { 17429, -14637, 15271 }, { 22335, 19466, 4716 }, { -25975, 14234, 4762 } },
+    { { -5078, -22085, 19658 }, { 14077, -25732, -6301 }, { -15696, -25548, -979 }, { 10829, -24104, -14204 }, { 7832, -20463, 20492 }, { -8677, 25101, 13952 }, { -11216, -22063, 16954 }, { 6897, 23035, 17940 }, { -7494, 1193, -13590 }, { 11037, 211, 16873 }, { 17732, -14610, 15031 }, { 23031, 18887, 3587 }, { -26215, 14069, 3853 } },
+    { { -4827, -22231, 19557 }, { 13646, -25986, -6203 }, { -15569, -25635, -653 }, { 10915, -23935, -14421 }, { 7655, -19934, 21072 }, { -8437, 25469, 13421 }, { -11112, -21793, 17367 }, { 7340, 23489, 17158 }, { -7675, 1269, -13648 }, { 11054, 231, 16869 }, { 17827, -14526, 14965 }, { 23755, 18117, 2731 }, { -26486, 13701, 3283 } },
+    { { -4618, -22573, 19213 }, { 13354, -26132, -6231 }, { -15622, -25606, -557 }, { 11127, -23723, -14609 }, { 7384, -19607, 21472 }, { -8307, 25665, 13127 }, { -11196, -21670, 17466 }, { 7369, 23657, 16914 }, { -7790, 1310, -13736 }, { 11029, 284, 16827 }, { 17700, -14430, 15099 }, { 24259, 17506, 2238 }, { -26703, 13308, 3140 } },
+    { { -4417, -23038, 18701 }, { 13204, -26188, -6313 }, { -15812, -25486, -665 }, { 11414, -23529, -14701 }, { 7065, -19518, 21659 }, { -8300, 25669, 13123 }, { -11479, -21698, 17246 }, { 7045, 23551, 17196 }, { -7843, 1306, -13833 }, { 10988, 356, 16762 }, { 17497, -14360, 15317 }, { 24442, 17261, 2158 }, { -26784, 13105, 3298 } },
+    { { -4279, -23434, 18235 }, { 13183, -26127, -6600 }, { -16004, -25360, -856 }, { 11669, -23368, -14757 }, { 6749, -19639, 21651 }, { -8390, 25511, 13372 }, { -11794, -21874, 16806 }, { 6607, 23176, 17867 }, { -7874, 1278, -13923 }, { 10953, 389, 16704 }, { 17312, -14354, 15520 }, { 24238, 17493, 2555 }, { -26676, 13233, 3642 } },
+    { { -4291, -23524, 18116 }, { 13310, -25974, -6943 }, { -16113, -25286, -985 }, { 11818, -23191, -14917 }, { 6572, -19718, 21634 }, { -8445, 25407, 13534 }, { -11956, -21974, 16559 }, { 6355, 22934, 18266 }, { -7899, 1247, -14002 }, { 10935, 378, 16652 }, { 17010, -14365, 15818 }, { 23920, 17840, 3093 }, { -26464, 13594, 3859 } },
+    { { -4473, -23406, 18225 }, { 13439, -25798, -7339 }, { -16147, -25263, -1027 }, { 11871, -22981, -15197 }, { 6424, -19891, 21519 }, { -8529, 25225, 13819 }, { -13163, -21822, 15827 }, { 4931, 22882, 18765 }, { -7926, 1214, -14072 }, { 10949, 355, 16608 }, { 16663, -14356, 16157 }, { 23669, 18089, 3545 }, { -26238, 14008, 3918 } },
+};
+// Mixamo "Hook": a left hook swung round (striking about row 13). Arms turned clear of his body where the source passed through it.
+static const Vec3s sGdfClipFistHook[40][13] = {
+    { { -4477, -23408, 18222 }, { 13440, -25798, -7339 }, { -16147, -25263, -1027 }, { 11871, -22981, -15197 }, { 6616, -20392, 20986 }, { -9096, 24496, 14738 }, { -13169, -22103, 15429 }, { 4660, 22558, 19221 }, { -7926, 1214, -14072 }, { 10950, 355, 16608 }, { 16663, -14356, 16157 }, { 23669, 18090, 3541 }, { -26238, 14007, 3921 } },
+    { { -5065, -22608, 19059 }, { 13887, -25455, -7695 }, { -16883, -24783, -889 }, { 12826, -22583, -15017 }, { 7005, -20598, 20656 }, { -9354, 24204, 15056 }, { -13058, -22142, 15467 }, { 4603, 22707, 19057 }, { -8092, 1078, -14211 }, { 11092, 453, 16610 }, { 16822, -14127, 16014 }, { 23971, 17596, 3971 }, { -26078, 14376, 3643 } },
+    { { -5487, -21903, 19753 }, { 14068, -25173, -8271 }, { -17326, -24480, -716 }, { 13536, -22118, -15086 }, { 7609, -20903, 20129 }, { -9692, 23771, 15524 }, { -12012, -22475, 15830 }, { 5453, 22587, 18976 }, { -8244, 880, -14386 }, { 11245, 559, 16592 }, { 16967, -13989, 15974 }, { 24261, 17038, 4597 }, { -26049, 14414, 3698 } },
+    { { -6175, -21170, 20340 }, { 14345, -24836, -8798 }, { -17678, -24225, -789 }, { 13944, -21756, -15240 }, { 8968, -21409, 19006 }, { -10413, 22756, 16544 }, { -11719, -22626, 15834 }, { 5283, 22800, 18768 }, { -8287, 620, -14531 }, { 11369, 699, 16583 }, { 17348, -13965, 15748 }, { 24384, 16575, 5538 }, { -26369, 13835, 3645 } },
+    { { -7379, -20092, 21020 }, { 14822, -24359, -9325 }, { -17818, -24109, -1128 }, { 13961, -21559, -15501 }, { 11101, -21947, 17179 }, { -11332, 20924, 18269 }, { -11633, -22786, 15668 }, { 4749, 22949, 18729 }, { -8283, 321, -14662 }, { 11470, 844, 16618 }, { 17746, -13960, 15527 }, { 24524, 15920, 6716 }, { -26689, 13053, 4159 } },
+    { { -8976, -18838, 21553 }, { 15346, -23878, -9714 }, { -17789, -24072, -2016 }, { 13594, -21699, -15632 }, { 14023, -22048, 14739 }, { -12172, 17888, 20782 }, { -11857, -22882, 15356 }, { 3792, 22987, 18901 }, { -8073, -58, -14719 }, { 11492, 978, 16698 }, { 17971, -13903, 15466 }, { 24280, 15422, 8525 }, { -26967, 12287, 4670 } },
+    { { -10785, -17720, 21672 }, { 15977, -23505, -9605 }, { -17856, -23801, -3829 }, { 13023, -22348, -15199 }, { 17832, -20974, 11921 }, { -12565, 13488, 23669 }, { -12306, -22941, 14909 }, { 2693, 22776, 19339 }, { -7595, -505, -14728 }, { 11410, 1138, 16786 }, { 18173, -13809, 15318 }, { 22857, 16112, 10861 }, { -27174, 11743, 4866 } },
+    { { -12192, -17160, 21375 }, { 16769, -23182, -9022 }, { -17625, -23480, -6167 }, { 11946, -23369, -14531 }, { 22050, -18088, 9307 }, { -12074, 8131, 26232 }, { -12697, -23069, 14374 }, { 1888, 22086, 20215 }, { -6866, -953, -14731 }, { 11210, 1332, 16876 }, { 18451, -13785, 14934 }, { 19792, 17839, 13786 }, { -27480, 10831, 5248 } },
+    { { -13258, -17444, 20493 }, { 18005, -22619, -8012 }, { -17282, -22997, -8512 }, { 10149, -24491, -14043 }, { 25564, -13694, 7678 }, { -11329, 3071, 27608 }, { -14326, -22918, 13020 }, { -164, 21117, 21309 }, { -5817, -1273, -14747 }, { 10381, 1388, 16963 }, { 18616, -13813, 14650 }, { 16614, 19067, 16138 }, { -28064, 9209, 5253 } },
+    { { -13905, -18217, 19360 }, { 19166, -22042, -6844 }, { -16994, -22464, -10323 }, { 7894, -25455, -13774 }, { 27548, -8549, 8247 }, { -12190, -262, 27410 }, { -14500, -23281, 12154 }, { -591, 19585, 22718 }, { -4447, -1347, -14773 }, { 9120, 1098, 17098 }, { 17792, -13937, 15476 }, { 13126, 21934, 15704 }, { -28611, 8056, 4065 } },
+    { { -14137, -19161, 18248 }, { 19846, -21852, -5349 }, { -16629, -22166, -11495 }, { 5919, -26045, -13661 }, { 27236, -3813, 11987 }, { -15084, -1781, 25871 }, { -15301, -23513, 10630 }, { -2192, 18141, 23793 }, { -3140, -1298, -14749 }, { 7522, 687, 17296 }, { 17398, -14018, 16044 }, { 10625, 24753, 13206 }, { -28797, 8155, 2054 } },
+    { { -14030, -19907, 17519 }, { 19327, -22640, -3726 }, { -15955, -22316, -12141 }, { 4164, -26115, -14166 }, { 24343, -255, 17531 }, { -19426, -1857, 22786 }, { -17284, -23345, 7500 }, { -6181, 17128, 23842 }, { -2543, -1145, -14975 }, { 6131, 530, 17483 }, { 17454, -14076, 16135 }, { 7441, 26105, 12773 }, { -28819, 8334, -51 } },
+    { { -13425, -20571, 17221 }, { 17069, -24583, -2087 }, { -15743, -22253, -12528 }, { 3237, -26046, -14530 }, { 19453, 1196, 22807 }, { -24521, -1340, 17232 }, { -16578, -24078, 6739 }, { -7134, 15699, 24549 }, { -2528, -966, -15358 }, { 5029, 472, 17581 }, { 17373, -14060, 16372 }, { 8098, 26376, 11778 }, { -28992, 7281, -2538 } },
+    { { -12257, -21762, 16619 }, { 16272, -25186, -957 }, { -16038, -21500, -13436 }, { 2844, -25968, -14751 }, { 13699, 238, 26689 }, { -28514, -808, 9290 }, { -17163, -24199, 4452 }, { -10003, 14763, 24124 }, { -2419, -829, -15590 }, { 3717, 293, 17640 }, { 17017, -13976, 16701 }, { 327, 27003, 13066 }, { -28797, 6049, -5844 } },
+    { { -11371, -22827, 15800 }, { 17420, -24409, -870 }, { -16262, -20580, -14561 }, { 2476, -25690, -15294 }, { 8482, -2694, 28649 }, { -29962, -884, 1222 }, { -17645, -24220, 1425 }, { -13034, 13827, 23215 }, { -1844, -497, -15584 }, { 2378, 80, 17734 }, { 16082, -13989, 17061 }, { -7048, 25346, 14419 }, { -28038, 6519, -8447 } },
+    { { -11636, -23287, 14910 }, { 18241, -23777, -1373 }, { -16285, -20053, -15254 }, { 2133, -25427, -15777 }, { 6205, -6758, 28563 }, { -29471, -1474, -5413 }, { -17282, -24511, -733 }, { -14557, 12664, 22973 }, { -1183, -105, -15723 }, { 1534, -259, 17821 }, { 14972, -13963, 17743 }, { -13636, 20704, 16894 }, { -27729, 7602, -8561 } },
+    { { -12800, -22771, 14752 }, { 18791, -23276, -2260 }, { -16030, -20152, -15392 }, { 1683, -25180, -16222 }, { 6173, -10982, 27227 }, { -28129, -1957, -10244 }, { -16376, -25080, -1687 }, { -14484, 11456, 23642 }, { -1165, 129, -15946 }, { 1211, -648, 17972 }, { 14100, -13666, 18454 }, { -21328, 13586, 16141 }, { -27231, 8570, -9222 } },
+    { { -13920, -21997, 14912 }, { 19046, -23027, -2653 }, { -15669, -20486, -15324 }, { 1468, -24844, -16752 }, { 6693, -14421, 25441 }, { -27075, -1772, -12799 }, { -15614, -25461, -2812 }, { -14407, 10499, 24129 }, { -1469, 312, -16075 }, { 1513, -981, 17986 }, { 14359, -13471, 18200 }, { -23460, 9762, 15948 }, { -26615, 9609, -9965 } },
+    { { -14352, -21494, 15232 }, { 19268, -22801, -2980 }, { -15562, -20618, -15254 }, { 1682, -24574, -17125 }, { 7912, -16565, 23728 }, { -26944, -1224, -13135 }, { -14836, -25864, -3308 }, { -14008, 9851, 24632 }, { -1711, 422, -16202 }, { 2350, -1223, 17816 }, { 15386, -13509, 17353 }, { -25065, 8451, 14154 }, { -27192, 8600, -9308 } },
+    { { -14249, -21219, 15708 }, { 19297, -22742, -3231 }, { -15584, -20688, -15138 }, { 2066, -24547, -17122 }, { 9770, -17307, 22473 }, { -27535, -353, -11904 }, { -14356, -26135, -3295 }, { -13417, 9688, 25023 }, { -1884, 517, -16261 }, { 3036, -1405, 17591 }, { 16739, -13556, 16033 }, { -23372, 10005, 15926 }, { -27971, 7176, -8134 } },
+    { { -13943, -21012, 16251 }, { 19112, -22891, -3275 }, { -15713, -20718, -14962 }, { 2583, -24631, -16931 }, { 11335, -17073, 21910 }, { -28384, 929, -9670 }, { -14325, -26195, -2933 }, { -12677, 9744, 25384 }, { -2175, 588, -16292 }, { 3652, -1499, 17364 }, { 17811, -13474, 14841 }, { -22012, 11835, 16596 }, { -28459, 6671, -6753 } },
+    { { -13291, -20916, 16908 }, { 18670, -23273, -3132 }, { -15739, -20866, -14727 }, { 3113, -24738, -16684 }, { 12659, -16544, 21588 }, { -29089, 2460, -6913 }, { -14601, -26112, -2235 }, { -11658, 9923, 25800 }, { -2504, 636, -16297 }, { 4202, -1520, 17126 }, { 18396, -13385, 14000 }, { -20353, 13535, 17394 }, { -28635, 7069, -5482 } },
+    { { -12372, -21092, 17381 }, { 18215, -23692, -2625 }, { -15564, -21212, -14415 }, { 3545, -24809, -16491 }, { 13957, -16281, 20979 }, { -29431, 4142, -4085 }, { -15134, -25864, -1421 }, { -10407, 10277, 26193 }, { -2766, 659, -16252 }, { 4639, -1490, 16870 }, { 18666, -13403, 13482 }, { -17603, 14896, 19190 }, { -28635, 7985, -4033 } },
+    { { -11275, -21349, 17807 }, { 17651, -24187, -1851 }, { -15278, -21799, -13834 }, { 3908, -24926, -16230 }, { 15117, -16418, 20048 }, { -29374, 5989, -1131 }, { -15756, -25526, -433 }, { -8833, 10703, 26597 }, { -2987, 656, -16154 }, { 4954, -1424, 16616 }, { 18483, -13543, 13481 }, { -13727, 16316, 21104 }, { -28466, 9097, -2633 } },
+    { { -10128, -21528, 18275 }, { 16820, -24827, -844 }, { -14835, -22620, -12971 }, { 4215, -25121, -15848 }, { 15882, -17069, 18880 }, { -28793, 8198, 1939 }, { -16287, -25181, 820 }, { -6935, 11143, 26977 }, { -3277, 616, -16015 }, { 5286, -1307, 16402 }, { 18024, -13707, 13801 }, { -8609, 17364, 22899 }, { -28182, 10188, -1417 } },
+    { { -9410, -21396, 18806 }, { 15695, -25567, 15 }, { -14165, -23643, -11847 }, { 4388, -25321, -15479 }, { 16029, -18165, 17695 }, { -27531, 10825, 4989 }, { -17214, -24511, 1711 }, { -5633, 11852, 26977 }, { -3724, 599, -15819 }, { 5841, -1190, 16267 }, { 17717, -13915, 14062 }, { -1886, 17302, 24436 }, { -27817, 11231, -229 } },
+    { { -8877, -20939, 19564 }, { 14702, -26147, 465 }, { -13460, -24613, -10630 }, { 4711, -25469, -15137 }, { 15505, -19489, 16726 }, { -25544, 13681, 7769 }, { -17342, -24231, 3483 }, { -3247, 12583, 27039 }, { -4306, 615, -15576 }, { 6639, -1075, 16183 }, { 17885, -14167, 13939 }, { 4594, 17618, 23843 }, { -27525, 11871, 1205 } },
+    { { -8377, -20365, 20373 }, { 13839, -26612, 535 }, { -12898, -25380, -9460 }, { 5177, -25516, -14904 }, { 14412, -20819, 16090 }, { -22941, 16499, 10075 }, { -16455, -24372, 5936 }, { 135, 13248, 26916 }, { -4933, 720, -15323 }, { 7636, -970, 16147 }, { 18565, -14436, 13351 }, { 9838, 18390, 21565 }, { -27229, 12226, 3014 } },
+    { { -7775, -19917, 21045 }, { 13110, -26984, -114 }, { -12799, -25820, -8338 }, { 5953, -25430, -14760 }, { 12962, -21915, 15866 }, { -20008, 19025, 11735 }, { -15967, -24197, 7720 }, { 2397, 14230, 26301 }, { -5602, 823, -15094 }, { 8561, -851, 16146 }, { 19264, -14627, 12738 }, { 14227, 17978, 19349 }, { -26747, 12785, 4600 } },
+    { { -7181, -19779, 21383 }, { 12852, -27082, -1179 }, { -13055, -26037, -7187 }, { 6944, -25251, -14635 }, { 11465, -22620, 16028 }, { -17115, 21082, 12752 }, { -15230, -24079, 9393 }, { 4388, 15305, 25426 }, { -6261, 892, -14918 }, { 9309, -722, 16175 }, { 20116, -14701, 11963 }, { 18005, 16858, 17077 }, { -26155, 13594, 5578 } },
+    { { -6604, -19726, 21616 }, { 12670, -27051, -2780 }, { -13451, -26125, -6045 }, { 7982, -24931, -14654 }, { 10191, -22901, 16483 }, { -14488, 22677, 13261 }, { -14430, -23962, 10845 }, { 5863, 16449, 24394 }, { -6857, 985, -14810 }, { 9959, -573, 16196 }, { 19990, -14694, 12099 }, { 20573, 16075, 14777 }, { -25794, 14054, 6096 } },
+    { { -6046, -19765, 21744 }, { 12554, -26882, -4444 }, { -13713, -26242, -4830 }, { 8832, -24560, -14792 }, { 9139, -22891, 17102 }, { -12311, 23809, 13475 }, { -13643, -23845, 12053 }, { 6761, 17590, 23342 }, { -7449, 1078, -14737 }, { 10558, -427, 16227 }, { 19572, -14624, 12509 }, { 22883, 14961, 12352 }, { -25615, 14171, 6562 } },
+    { { -5640, -19838, 21786 }, { 12553, -26547, -6141 }, { -13760, -26422, -3541 }, { 9388, -24164, -15098 }, { 8295, -22641, 17848 }, { -10624, 24602, 13486 }, { -12889, -23751, 13029 }, { 7261, 18644, 22354 }, { -7979, 1190, -14691 }, { 11108, -265, 16280 }, { 19097, -14527, 13017 }, { 24850, 14279, 8865 }, { -25501, 14354, 6609 } },
+    { { -5246, -20009, 21729 }, { 12526, -26161, -7664 }, { -13871, -26483, -2507 }, { 9840, -23806, -15377 }, { 7634, -22243, 18627 }, { -9400, 25123, 13434 }, { -12391, -23593, 13779 }, { 7348, 19553, 21533 }, { -8309, 1304, -14629 }, { 11498, -111, 16339 }, { 18503, -14419, 13756 }, { 25863, 13699, 6590 }, { -25641, 14218, 6356 } },
+    { { -4850, -20582, 21281 }, { 12501, -25881, -8595 }, { -14069, -26434, -1820 }, { 10209, -23581, -15482 }, { 7103, -21795, 19352 }, { -8670, 25369, 13462 }, { -12113, -23377, 14381 }, { 7171, 20326, 20867 }, { -8439, 1356, -14530 }, { 11678, 38, 16403 }, { 17951, -14316, 14434 }, { 26085, 13678, 5700 }, { -25838, 13923, 6209 } },
+    { { -4573, -21508, 20408 }, { 12425, -25927, -8566 }, { -14367, -26298, -1419 }, { 10521, -23499, -15399 }, { 6633, -21428, 19922 }, { -8425, 25349, 13655 }, { -12052, -23126, 14830 }, { 6794, 20922, 20399 }, { -8380, 1345, -14398 }, { 11653, 170, 16449 }, { 17601, -14260, 14880 }, { 25855, 14294, 5217 }, { -25965, 13812, 5921 } },
+    { { -4328, -22425, 19452 }, { 12720, -25959, -8020 }, { -14801, -26066, -1227 }, { 10921, -23361, -15329 }, { 6323, -21124, 20342 }, { -8445, 25201, 13913 }, { -12192, -22869, 15112 }, { 6311, 21336, 20123 }, { -8259, 1338, -14284 }, { 11526, 305, 16478 }, { 17301, -14241, 15280 }, { 25569, 14967, 4713 }, { -26012, 13908, 5470 } },
+    { { -4183, -23135, 18636 }, { 13187, -25865, -7558 }, { -15337, -25756, -1180 }, { 11349, -23194, -15273 }, { 6174, -20836, 20682 }, { -8551, 25046, 14127 }, { -12373, -22649, 15294 }, { 5913, 21612, 19949 }, { -8108, 1316, -14199 }, { 11309, 387, 16507 }, { 17041, -14261, 15640 }, { 24973, 15903, 4843 }, { -26166, 13808, 4966 } },
+    { { -4282, -23437, 18231 }, { 13364, -25826, -7376 }, { -15850, -25445, -1164 }, { 11699, -23057, -15215 }, { 6051, -20739, 20815 }, { -8667, 24906, 14303 }, { -12457, -22524, 15410 }, { 5714, 21748, 19859 }, { -7980, 1261, -14124 }, { 11071, 386, 16549 }, { 16836, -14302, 15926 }, { 23950, 17422, 4784 }, { -26300, 13732, 4439 } },
+    { { -4473, -23406, 18225 }, { 13439, -25798, -7339 }, { -16147, -25263, -1027 }, { 11871, -22981, -15197 }, { 5984, -20677, 20896 }, { -8777, 24770, 14471 }, { -12569, -22420, 15472 }, { 5490, 21838, 19824 }, { -7926, 1214, -14072 }, { 10949, 355, 16608 }, { 16656, -14356, 16164 }, { 23669, 18089, 3545 }, { -26238, 14008, 3918 } },
+};
+// Mixamo "Uppercut": a rising right uppercut (striking about rows 14 to 17). Arms turned clear of his body where the source passed through it.
+static const Vec3s sGdfClipFistUppercut[41][13] = {
+    { { 7819, -28838, -2685 }, { -8988, -26056, -11844 }, { 4657, -25484, 15129 }, { -6070, -29369, -801 }, { 3902, -22560, -19386 }, { 11686, -27629, 268 }, { -11013, -27708, -3315 }, { -786, -23703, 18373 }, { -24381, 1730, -18021 }, { 19466, -1031, 16324 }, { 16663, -14356, 16157 }, { 28865, 3871, -7200 }, { -18482, 20222, 12226 } },
+    { { 7488, -28925, -2697 }, { -8673, -26137, -11901 }, { 4726, -25485, 15106 }, { -5940, -29400, -607 }, { 5020, -23785, -17580 }, { 11960, -27336, 3113 }, { -13141, -26702, -3781 }, { 789, -23283, 18902 }, { -24103, 1935, -17948 }, { 19842, -1044, 16287 }, { 18273, -14287, 14497 }, { 28960, 3546, -6982 }, { -15879, 18982, 16956 } },
+    { { 6726, -29119, -2612 }, { -8293, -26104, -12239 }, { 4592, -25398, 15292 }, { -5692, -29452, -436 }, { 8091, -25478, -13615 }, { 12571, -25774, 8814 }, { -15710, -24831, -6050 }, { 3579, -22582, 19423 }, { -23393, 2265, -17760 }, { 19878, -1115, 16323 }, { 19337, -14410, 13271 }, { 28856, 3643, -7354 }, { -12583, 17259, 21066 } },
+    { { 5667, -29353, -2504 }, { -7967, -25919, -12834 }, { 4184, -25202, 15727 }, { -5370, -29513, -404 }, { 11474, -26452, -8286 }, { 12058, -23355, 14461 }, { -17451, -22588, -9234 }, { 5005, -20777, 21054 }, { -22317, 2591, -17439 }, { 19303, -1218, 16464 }, { 19985, -14788, 12596 }, { 28775, 2601, -8075 }, { -13267, 15453, 22027 } },
+    { { 4508, -29567, -2340 }, { -7716, -25513, -13767 }, { 3608, -24842, 16428 }, { -5104, -29553, -748 }, { 13542, -26649, -2538 }, { 9717, -21734, 18254 }, { -16882, -21344, -12628 }, { 1251, -18171, 23838 }, { -21091, 2778, -17039 }, { 18054, -1307, 16710 }, { 21662, -15584, 11349 }, { 29098, -51, -7302 }, { -20034, 12992, 18162 } },
+    { { 3400, -29750, -1840 }, { -7456, -24736, -15249 }, { 3090, -24193, 17468 }, { -5011, -29529, -1712 }, { 13590, -26663, 2093 }, { 5399, -21868, 19815 }, { -13693, -21686, -15563 }, { -8090, -16744, 23541 }, { -19975, 2812, -16660 }, { 16352, -1356, 17027 }, { -20190, -15947, -11520 }, { 29680, -3247, -2924 }, { -27436, 9031, 8105 } },
+    { { 2558, -29881, -760 }, { -7230, -23457, -17249 }, { 2843, -23130, 18892 }, { -5154, -29369, -3303 }, { 12970, -26834, 3423 }, { -446, -23001, 19255 }, { -10359, -22502, -16923 }, { -16672, -19213, 15903 }, { -19202, 2800, -16377 }, { 14717, -1397, 17357 }, { -15847, -15132, -15205 }, { 28859, -5601, 5983 }, { -29349, 5565, -2768 } },
+    { { 2213, -29910, 693 }, { -7211, -21774, -19336 }, { 3011, -21687, 20509 }, { -5594, -28995, -5294 }, { 14811, -26048, 1462 }, { -6041, -23381, 17800 }, { -10299, -23465, -15599 }, { -18188, -23856, 327 }, { -18936, 2810, -16153 }, { 13753, -1467, 17673 }, { -15617, -15064, -15431 }, { 25035, -7522, 14720 }, { -27687, 4285, -10727 } },
+    { { 2608, -29820, 1987 }, { -7594, -20081, -20954 }, { 3649, -20170, 21906 }, { -6331, -28395, -7324 }, { 18384, -23705, -267 }, { -7413, -22257, 18700 }, { -8603, -21518, -19051 }, { -16760, -23490, -8203 }, { -19242, 2774, -15900 }, { 13723, -1522, 17972 }, { -17998, -15945, -13979 }, { 22697, -9306, 17270 }, { -25948, 4331, -14421 } },
+    { { 3879, -29631, 2643 }, { -8479, -18911, -21690 }, { 4794, -19171, 22572 }, { -7422, -27656, -8947 }, { 20564, -21826, -864 }, { -2575, -18873, 23177 }, { -6927, -18387, -22670 }, { -17185, -23396, -7570 }, { -20123, 2586, -15673 }, { 14552, -1437, 18205 }, { 19521, -15337, 12882 }, { 24321, -10694, 13933 }, { -26108, 2320, -14594 } },
+    { { 5772, -29332, 2509 }, { -9738, -18605, -21425 }, { 6350, -19195, 22164 }, { -8982, -26900, -9783 }, { 20893, -21496, -1191 }, { 5344, -13184, 26412 }, { -7556, -19562, -21453 }, { -17203, -24570, -601 }, { -21544, 2194, -15642 }, { 16236, -1107, 18320 }, { 19776, -14082, 12317 }, { 26426, -11539, 8277 }, { -27168, -2970, -12372 } },
+    { { 7974, -28877, 1593 }, { -11224, -19195, -20139 }, { 7898, -20326, 20603 }, { -10936, -26224, -9629 }, { 20260, -22078, -1445 }, { 11402, -7479, 26722 }, { -8957, -25305, -13394 }, { -12288, -24817, 11538 }, { -23516, 1560, -15859 }, { 18919, -535, 18392 }, { 22008, -13609, 10232 }, { 27315, -10939, 5852 }, { -26916, -12109, -5377 } },
+    { { 10270, -28186, -291 }, { -12753, -20516, -17789 }, { 8896, -22267, 18029 }, { -13051, -25640, -8502 }, { 19872, -22291, -2866 }, { 15720, 1102, 25528 }, { -9874, -28312, -980 }, { -6299, -18331, 22898 }, { -26039, 672, -16093 }, { 22314, 135, 18617 }, { 24475, -13120, 7183 }, { 28930, -5948, 5260 }, { -23139, -18918, 2591 } },
+    { { 12009, -27313, -3125 }, { -13765, -22240, -14693 }, { 9073, -24508, 14733 }, { -15064, -25140, -6409 }, { 17613, -23277, -6926 }, { 19840, 7867, 21083 }, { -6827, -26105, 13112 }, { 373, -6770, 29224 }, { -28842, -287, -15975 }, { 26089, 672, 19076 }, { 23619, -12155, 6601 }, { 29915, -2088, -856 }, { -15803, -22068, 12778 } },
+    { { 12394, -26648, -6024 }, { -13674, -23911, -11886 }, { 8496, -26487, 11237 }, { -16461, -24815, -3639 }, { 9499, -26625, -10043 }, { 26432, 5027, 13269 }, { -2369, -13764, 26551 }, { 6773, 11867, 26708 }, { -31301, -865, -15430 }, { 29727, 927, 19667 }, { 21470, -10447, 8101 }, { 25015, -11304, -12102 }, { -8816, -11790, 26140 } },
+    { { 11838, -26389, -7967 }, { -12786, -25136, -10233 }, { 7590, -27877, 8079 }, { -17060, -24662, -872 }, { 2907, -27860, -10742 }, { 29970, -1081, -778 }, { 4395, 2383, 29580 }, { 11947, 24399, 12727 }, { 32435, -930, -14885 }, { -32559, 800, 20179 }, { 21724, -8092, 8759 }, { 9998, -20222, -19776 }, { -1741, 4317, 29637 } },
+    { { 11141, -26293, -9195 }, { -11637, -25969, -9499 }, { 8256, -28011, 6873 }, { -17997, -23999, 390 }, { 587, -27451, -12087 }, { 22705, -9261, -17283 }, { 10273, 15831, 23321 }, { 10556, 27615, -5095 }, { 30917, -815, -14722 }, { -29463, 337, 20395 }, { 24474, -5490, 8492 }, { -7351, -23416, -17252 }, { 2081, 18736, 23338 } },
+    { { 10292, -26152, -10494 }, { -10188, -26763, -8941 }, { 7996, -28004, 7200 }, { -18395, -23698, 133 }, { -1939, -27519, -11788 }, { 8829, -14874, -24512 }, { 14736, 24143, 9998 }, { 1242, 21105, -21285 }, { 29166, -944, -14941 }, { -26456, -177, 20226 }, { 28374, -3239, 8448 }, { -15841, -24485, -7041 }, { 961, 28504, 9306 } },
+    { { 9013, -26022, -11900 }, { -8231, -27589, -8432 }, { 6365, -28249, 7841 }, { -18085, -23933, -385 }, { -5867, -27858, -9462 }, { -1403, -18299, -23731 }, { 16716, 23661, -7793 }, { -8711, 9349, -27142 }, { 27256, -1346, -15260 }, { -23833, -416, 19816 }, { 32016, -2042, 9057 }, { -17192, -24265, 3960 }, { -1579, 29691, -3991 } },
+    { { 7791, -25979, -12822 }, { -6314, -28154, -8214 }, { 5153, -28462, 7959 }, { -17924, -24057, -53 }, { -10017, -27605, -6136 }, { -6201, -19551, -21893 }, { 14257, 16155, -20874 }, { -16024, -1238, -25332 }, { 25618, -1762, -15493 }, { -21849, -381, 19398 }, { -31026, -1745, 9664 }, { -16762, -22259, 11116 }, { -3579, 25853, -14793 } },
+    { { 7414, -25892, -13216 }, { -5152, -28416, -8122 }, { 4947, -28505, 7938 }, { -18136, -23890, 590 }, { -12764, -26912, -3579 }, { -7721, -20797, -20196 }, { 11582, 9021, -26163 }, { -19294, -9125, -21083 }, { 24546, -1996, -15680 }, { -20547, -296, 19026 }, { -29018, -1596, 9813 }, { -17586, -18744, 15472 }, { -6561, 19677, -21674 } },
+    { { 7932, -25625, -13433 }, { -4850, -28546, -7848 }, { 5420, -28361, 8141 }, { -18395, -23683, 868 }, { -13991, -26444, -2232 }, { -7313, -22663, -18246 }, { 11983, 5987, -26843 }, { -18890, -13327, -19120 }, { 24114, -2042, -15864 }, { -19966, -255, 18688 }, { -27852, -1276, 9727 }, { -18855, -14930, 17934 }, { -7737, 15426, -24539 } },
+    { { 8818, -25284, -13526 }, { -5050, -28631, -7402 }, { 6249, -28055, 8596 }, { -18457, -23643, 589 }, { -14221, -26352, -1820 }, { -5496, -24491, -16431 }, { 15496, 5686, -25051 }, { -16535, -13808, -20879 }, { 24287, -1968, -16016 }, { -20122, -226, 18445 }, { -27760, -1062, 9445 }, { -20194, -12169, 18551 }, { -5334, 14846, -25517 } },
+    { { 9576, -25121, -13313 }, { -5321, -28680, -7009 }, { 6876, -27632, 9443 }, { -17981, -24013, -284 }, { -13960, -26457, -2266 }, { -2789, -26026, -14658 }, { 20709, 5995, -20861 }, { -13095, -11129, -24590 }, { 24988, -1836, -16118 }, { -20982, -176, 18313 }, { -28405, -1285, 8925 }, { -22331, -10189, 17248 }, { -177, 16978, -24733 } },
+    { { 9989, -25291, -12673 }, { -5446, -28695, -6850 }, { 7027, -27181, 10573 }, { -16771, -24829, -1496 }, { -13518, -26377, -4641 }, { -219, -26129, -14738 }, { 25944, 5864, -13875 }, { -8040, -6753, -28103 }, { 26085, -1686, -16186 }, { -22391, -98, 18238 }, { -29660, -1947, 8332 }, { -25700, -9372, 12315 }, { 5887, 19985, -21585 } },
+    { { 9969, -25786, -11648 }, { -5392, -28687, -6926 }, { 6566, -26788, 11801 }, { -14806, -25951, -2710 }, { -12718, -26218, -7134 }, { 2369, -26125, -14556 }, { 29218, 5419, -4118 }, { -999, -1698, -29935 }, { 27485, -1529, -16250 }, { -24145, 7, 18163 }, { -31260, -2996, 7789 }, { -28223, -8380, 5765 }, { 10733, 23137, -15796 } },
+    { { 9375, -26551, -10352 }, { -5092, -28681, -7176 }, { 5469, -26532, 12890 }, { -12157, -27190, -3591 }, { -11530, -25965, -9637 }, { 4913, -26089, -13973 }, { 28693, 4859, 7289 }, { 7863, 3820, -28698 }, { 29172, -1346, -16338 }, { -26160, 131, 18047 }, { 32477, -4437, 7466 }, { -29079, -7045, -2184 }, { 11878, 26454, -7690 } },
+    { { 8098, -27460, -8964 }, { -4440, -28702, -7516 }, { 3945, -26502, 13494 }, { -9165, -28322, -3725 }, { -9961, -25554, -12156 }, { 7268, -26051, -12981 }, { 23665, 3711, 18061 }, { 17048, 9453, -22804 }, { 31066, -1134, -16455 }, { -28423, 224, 17847 }, { 30450, -6186, 7538 }, { -27437, -5196, -10963 }, { 8914, 28632, 858 } },
+    { { 6194, -28303, -7783 }, { -3377, -28777, -7777 }, { 2502, -26719, 13411 }, { -6557, -29126, -2947 }, { -8009, -24935, -14632 }, { 9254, -26052, -11648 }, { 15210, 880, 25843 }, { 23877, 13699, -11927 }, { -32594, -913, -16622 }, { -30921, 216, 17545 }, { 28140, -7993, 8032 }, { -22699, -2759, -19420 }, { 3764, 28712, 7839 } },
+    { { 4098, -28866, -7070 }, { -2155, -28887, -7802 }, { 1625, -27114, 12736 }, { -4902, -29558, -1514 }, { -5642, -24245, -16743 }, { 10773, -26195, -9887 }, { 5510, -4076, 29207 }, { 26268, 14390, 1701 }, { -30925, -673, -16877 }, { 31936, 87, 17176 }, { 25621, -9593, 8851 }, { -14912, -130, -26031 }, { -1051, 26608, 13817 } },
+    { { 3127, -29071, -6716 }, { -1954, -28913, -7762 }, { 1392, -27431, 12067 }, { -4148, -29711, -199 }, { -2972, -23771, -18059 }, { 11724, -26560, -7558 }, { -3289, -10254, 28001 }, { 24260, 10373, 14279 }, { -29473, -364, -17221 }, { 29188, -113, 16800 }, { 23101, -10878, 9900 }, { -5027, 1889, -29515 }, { -5645, 21199, 20462 } },
+    { { 4224, -29059, -6144 }, { -3669, -28616, -8227 }, { 1849, -27403, 12069 }, { -4184, -29706, 246 }, { -248, -23773, -18297 }, { 12199, -26996, -4734 }, { -9940, -15904, 23415 }, { 19284, 2484, 22847 }, { -28182, 42, -17589 }, { 26583, -290, 16513 }, { 20636, -11803, 11362 }, { 5041, 2666, -29453 }, { -11585, 11270, 25274 } },
+    { { 5726, -28974, -5267 }, { -5665, -27995, -9176 }, { 2793, -27034, 12703 }, { -4793, -29615, -6 }, { 2210, -23952, -17928 }, { 12524, -27176, -2147 }, { -13865, -20324, 17168 }, { 13408, -6474, 26045 }, { -27050, 519, -17869 }, { 24365, -451, 16395 }, { 18215, -12426, 13373 }, { 13357, 2947, -26700 }, { -17908, 334, 24066 } },
+    { { 6788, -28897, -4343 }, { -7150, -27275, -10245 }, { 3792, -26542, 13459 }, { -5581, -29474, -390 }, { 4065, -23952, -17601 }, { 12804, -27128, -371 }, { -15452, -22797, 11896 }, { 8452, -11612, 26338 }, { -26103, 968, -17974 }, { 22691, -609, 16424 }, { 16452, -12897, 15083 }, { 19247, 3490, -22746 }, { -23138, -2356, 18949 } },
+    { { 7331, -28863, -3630 }, { -8064, -26661, -11144 }, { 4532, -26078, 14121 }, { -6216, -29339, -760 }, { 5192, -23790, -17523 }, { 12986, -27036, 642 }, { -15307, -24753, 7279 }, { 4989, -15674, 25089 }, { -25353, 1309, -17910 }, { 21494, -732, 16526 }, { 15341, -13303, 16346 }, { 23075, 4153, -18716 }, { -26384, -1493, 14200 } },
+    { { 7585, -28850, -3187 }, { -8614, -26220, -11760 }, { 4890, -25629, 14807 }, { -6493, -29263, -1234 }, { 5722, -23546, -17687 }, { 13053, -26989, 1111 }, { -14295, -26133, 3562 }, { 2777, -18708, 23288 }, { -24807, 1537, -17782 }, { 20649, -822, 16631 }, { 14940, -13632, 17013 }, { 25497, 4687, -15098 }, { -27744, 2065, 11225 } },
+    { { 7781, -28828, -2903 }, { -9000, -25921, -12129 }, { 4950, -25236, 15447 }, { -6471, -29246, -1677 }, { 5887, -23248, -18024 }, { 12974, -27021, 1241 }, { -13038, -27011, 652 }, { 1276, -20869, 21514 }, { -24451, 1680, -17707 }, { 20011, -902, 16684 }, { 15290, -13897, 16982 }, { 27076, 4968, -11926 }, { -27370, 7016, 10082 } },
+    { { 7963, -28797, -2702 }, { -9277, -25745, -12293 }, { 4930, -25020, 15802 }, { -6390, -29254, -1829 }, { 5735, -22933, -18472 }, { 12667, -27171, 1132 }, { -11977, -27463, -1532 }, { 111, -22344, 20018 }, { -24242, 1758, -17718 }, { 19526, -978, 16651 }, { 16090, -14125, 16480 }, { 28106, 4879, -9286 }, { -25471, 12133, 10198 } },
+    { { 8044, -28785, -2596 }, { -9389, -25704, -12295 }, { 4857, -24996, 15862 }, { -6283, -29285, -1713 }, { 5344, -22724, -18844 }, { 12311, -27341, 960 }, { -11212, -27682, -2824 }, { -642, -23173, 19042 }, { -24153, 1778, -17787 }, { 19252, -1011, 16569 }, { 16839, -14272, 15975 }, { 28686, 4562, -7502 }, { -22682, 16363, 10853 } },
+    { { 7984, -28802, -2591 }, { -9294, -25808, -12149 }, { 4761, -25163, 15625 }, { -6181, -29325, -1360 }, { 4712, -22610, -19147 }, { 11986, -27493, 678 }, { -10862, -27764, -3345 }, { -920, -23564, 18544 }, { -24193, 1758, -17889 }, { 19239, -1018, 16458 }, { 17145, -14346, 15773 }, { 28914, 4198, -6810 }, { -19995, 19139, 11572 } },
+    { { 7819, -28838, -2685 }, { -8988, -26056, -11844 }, { 4657, -25484, 15129 }, { -6070, -29369, -801 }, { 3902, -22560, -19386 }, { 11685, -27629, 268 }, { -11013, -27708, -3315 }, { -786, -23703, 18373 }, { -24381, 1730, -18021 }, { 19466, -1031, 16324 }, { 16663, -14356, 16157 }, { 28865, 3871, -7200 }, { -18482, 20222, 12227 } },
+};
+
+// The fists stance: Fighting Idle, guard up, looping (114 rows at 30 a second: 1.5 a game frame); walking, the walk's
+// legs and torso under it, his guard kept
+static void BossGanon_Player_ApplyFistStance(BossGanon* this) {
+    f32 phase;
+
+    sGdfFistIdleFrame += 1.5f;
+    if (sGdfFistIdleFrame >= ARRAY_COUNT(sGdfClipFistIdle)) {
+        sGdfFistIdleFrame -= ARRAY_COUNT(sGdfClipFistIdle);
+    }
+    BossGanon_Player_ApplyClip(this, sGdfClipFistIdle, ARRAY_COUNT(sGdfClipFistIdle), sGdfFistIdleFrame, true, 1.0f,
+                               1.0f);
+    if (this->playerGrounded && (this->playerWalkWeight > 0.0f)) {
+        phase = (this->playerWalkFrame - 1.0f) / GDF_WALK_CYCLE_FRAMES;
+        phase -= floorf(phase);
+        sGdfClipKeepArm = 2;
+        BossGanon_Player_ApplyClip(this, sGdfClipWalk, ARRAY_COUNT(sGdfClipWalk),
+                                   31.0f + phase * ARRAY_COUNT(sGdfClipWalk), true, this->playerWalkWeight, 1.0f);
+        sGdfClipKeepArm = -1;
+    }
+}
+
+// Each punch: game frames to clip rows (the strike lands on the attack's active frames)
+static const GdfClipKey sGdfFistJabCross[] = { { 0, 0 }, { 5, 12 }, { 9, 20 }, { 16, 40 } };
+static const GdfClipKey sGdfFistHookKeys[] = { { 0, 0 }, { 4, 9 }, { 6, 14 }, { 12, 28 }, { 17, 39 } };
+static const GdfClipKey sGdfFistUppercutKeys[] = { { 0, 0 }, { 5, 11 }, { 7, 17 }, { 17, 40 } };
+// The Warlock Punch: the cross's chamber drawn out (his right fist back, held, shaking with the dark), then the cross
+// thrown all at once, held out, and back
+static const GdfClipKey sGdfFistWarlock[] = { { 0, 0 }, { 8, 10 }, { 22, 10 }, { 25, 20 }, { 32, 22 }, { 44, 40 } };
+
+static s32 BossGanon_Player_ApplyFistAttack(BossGanon* this) {
+    f32 t = this->playerSwordTimer;
+    f32 length = sGdfSwordAttacks[this->playerSwordAttack].length;
+    f32 weight = CLAMP(t / 2.0f, 0.0f, 1.0f) * CLAMP((length - t) / 4.0f, 0.0f, 1.0f);
+
+    if (!sGdfFists) {
+        return false;
+    }
+    switch (this->playerSwordAttack) {
+        case GDF_SWORD_ATK_FIST1:
+            BossGanon_Player_ApplyClip(this, sGdfClipFistJabCross, ARRAY_COUNT(sGdfClipFistJabCross),
+                                       BossGanon_Player_ClipFrame(sGdfFistJabCross, ARRAY_COUNT(sGdfFistJabCross), t),
+                                       false, weight, 1.0f);
+            return true;
+        case GDF_SWORD_ATK_FIST2:
+            BossGanon_Player_ApplyClip(this, sGdfClipFistHook, ARRAY_COUNT(sGdfClipFistHook),
+                                       BossGanon_Player_ClipFrame(sGdfFistHookKeys, ARRAY_COUNT(sGdfFistHookKeys), t),
+                                       false, weight, 1.0f);
+            return true;
+        case GDF_SWORD_ATK_FIST3:
+            BossGanon_Player_ApplyClip(
+                this, sGdfClipFistUppercut, ARRAY_COUNT(sGdfClipFistUppercut),
+                BossGanon_Player_ClipFrame(sGdfFistUppercutKeys, ARRAY_COUNT(sGdfFistUppercutKeys), t), false, weight,
+                1.0f);
+            return true;
+        case GDF_SWORD_ATK_WARLOCK: {
+            f32 row = BossGanon_Player_ClipFrame(sGdfFistWarlock, ARRAY_COUNT(sGdfFistWarlock), t);
+
+            // (his chambered fist trembles with the power held in it)
+            if ((t >= 8.0f) && (t < 22.0f)) {
+                row += ((s32)t & 1) ? 0.6f : -0.6f;
+            }
+            BossGanon_Player_ApplyClip(this, sGdfClipFistJabCross, ARRAY_COUNT(sGdfClipFistJabCross), row, false,
+                                       weight, 1.0f);
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
+// The Warlock Punch lands: a burst of dark fire and a shockwave off his fist, the ground shaking, the pad rumbling, a
+// purple flash round him; everything in front of his fist is struck (for a few frames, as the slam's shockwave)
+static void BossGanon_Player_WarlockImpact(BossGanon* this, PlayState* play) {
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    Vec3f pos = this->playerBladeTip;
+    s32 i;
+
+    Actor_RequestQuakeAndRumble(&this->actor, play, 10, 22);
+    Rumble_Request(0.0f, 255, 25, 10);
+    // Someone in its way is blown away (unhurt)
+    sGdfPunchLaunched = false;
+    BossGanon_Player_PunchLaunch(this, play, 80.0f, 20.0f, 13.0f);
+    sGdfWarlockBurst = 1;
+    sGdfWarlockBurstPos = pos;
+    sGdfWarlockBurstYaw = this->actor.shape.rot.y;
+    sGdfWarlockBurstScale = 1.0f;
+    sGdfWarlockBurstFrames = GDF_WARLOCK_BURST_FRAMES;
+    Audio_PlayActorSound2(&this->actor, NA_SE_IT_EXPLOSION_FRAME); // (the fire arrow's burst)
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_HIT_THUNDER);
+    Audio_PlayActorSound2(&this->actor, NA_SE_IT_BOMB_EXPLOSION);
+    // his yell as the punch lands: "Ganondorf's Final Attack 2", which the game plays as NA_SE_EN_GANON_DARKWAVE
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DARKWAVE);
+    EffectSsBlast_SpawnWhiteShockwave(play, &pos, &zero, &zero);
+    BossGanonEff_SpawnShock(play, 700.0f, GDF_SHOCK_PLAYER_PURPLE);
+    for (i = 0; i < 12; i++) {
+        Vec3f p = pos;
+
+        p.x += Rand_CenteredFloat(50.0f);
+        p.y += Rand_CenteredFloat(50.0f);
+        p.z += Rand_CenteredFloat(50.0f);
+        BossGanonEff_SpawnDustDark(play, &p, 0.3f, 0.8f);
+    }
+
+    this->collider.dim.radius = 110;
+    this->collider.dim.height = 160;
+    this->collider.dim.yShift = 0;
+    this->collider.dim.pos.x = (s16)(pos.x + Math_SinS(this->actor.shape.rot.y) * 40.0f);
+    this->collider.dim.pos.y = (s16)(this->playerFloorY - 5.0f);
+    this->collider.dim.pos.z = (s16)(pos.z + Math_CosS(this->actor.shape.rot.y) * 40.0f);
+    BossGanon_Player_SetAT(this, play);
+}
+
+// The Warlock Punch's purple fire, made from the game's own fire: Din's Fire's ball of flame (small, round his fist,
+// growing through the wind-up) and the fire arrow's flame (bursting forward off his fist as it lands), recoloured
+static const ALIGN_ASSET(2) char sGdfDinTex[] = "__OTR__overlays/ovl_Magic_Fire/sTex";
+static const ALIGN_ASSET(2) char sGdfDinSphereVtx[] = "__OTR__overlays/ovl_Magic_Fire/sSphereVtx";
+static const ALIGN_ASSET(2) char sGdfDinMaterialDL[] = "__OTR__overlays/ovl_Magic_Fire/sMaterialDL";
+static const ALIGN_ASSET(2) char sGdfDinModelDL[] = "__OTR__overlays/ovl_Magic_Fire/sModelDL";
+static const ALIGN_ASSET(2) char sGdfArrowFireMaterialDL[] = "__OTR__overlays/ovl_Arrow_Fire/sMaterialDL";
+static const ALIGN_ASSET(2) char sGdfArrowFireModelDL[] = "__OTR__overlays/ovl_Arrow_Fire/sModelDL";
+// (Din's Fire's sphere: its outer and inner vertices, whose alpha the spell sets as it draws)
+static const u8 sGdfDinVertices[] = {
+    3,  4,  5,  6,  7,  8,  9,  10, 16, 17, 18, 19, 25, 26, 27, 32, 35, 36, 37, 38,
+    39, 45, 46, 47, 52, 53, 54, 59, 60, 61, 67, 68, 69, 70, 71, 72, 0,  1,  11, 12,
+    14, 20, 21, 23, 28, 30, 33, 34, 40, 41, 43, 48, 50, 55, 57, 62, 64, 65, 73, 74,
+};
+
+static void BossGanon_Player_DrawDinBall(PlayState* play, Vec3f* pos, f32 radius, u8 alpha) {
+    u32 frames = play->gameplayFrames;
+    f32 k = radius / 2000.0f; // (the sphere's model is 2000 across its radius)
+    Vtx* vertices = ResourceMgr_LoadVtxByName(sGdfDinSphereVtx);
+    s32 i;
+
+    for (i = 0; i < 36; i++) {
+        vertices[sGdfDinVertices[i]].n.a = alpha;
+    }
+    for (i = 36; i < 60; i++) {
+        vertices[sGdfDinVertices[i]].n.a = (u8)(alpha * 76 / 255);
+    }
+    OPEN_DISPS(play->state.gfxCtx);
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gDPSetPrimColor(POLY_XLU_DISP++, 0, 0x80, 210, 140, 255, alpha);
+    gDPSetEnvColor(POLY_XLU_DISP++, 110, 0, 190, alpha);
+    Matrix_Translate(pos->x, pos->y, pos->z, MTXMODE_NEW);
+    Matrix_Scale(k, k, k, MTXMODE_APPLY);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gDPPipeSync(POLY_XLU_DISP++);
+    gSPTexture(POLY_XLU_DISP++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
+    gDPSetTextureLUT(POLY_XLU_DISP++, G_TT_NONE);
+    gDPLoadTextureBlock(POLY_XLU_DISP++, sGdfDinTex, G_IM_FMT_I, G_IM_SIZ_8b, 64, 64, 0, G_TX_NOMIRROR | G_TX_WRAP,
+                        G_TX_NOMIRROR | G_TX_WRAP, 6, 6, 15, G_TX_NOLOD);
+    gDPSetTile(POLY_XLU_DISP++, G_IM_FMT_I, G_IM_SIZ_8b, 8, 0, 1, 0, G_TX_NOMIRROR | G_TX_WRAP, 6, 14,
+               G_TX_NOMIRROR | G_TX_WRAP, 6, 14);
+    gDPSetTileSize(POLY_XLU_DISP++, 1, 0, 0, 252, 252);
+    gSPDisplayList(POLY_XLU_DISP++, sGdfDinMaterialDL);
+    gSPDisplayList(POLY_XLU_DISP++, Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, (frames * 2) % 512,
+                                                       511 - ((frames * 5) % 512), 64, 64, 1, (frames * 2) % 256,
+                                                       255 - ((frames * 20) % 256), 32, 32, 2, -5, 2, -20));
+    gSPDisplayList(POLY_XLU_DISP++, sGdfDinModelDL);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+// The fire arrow's flame from pos, pointing along yaw (level), length and width in world units
+static void BossGanon_Player_DrawArrowFlame(PlayState* play, Vec3f* pos, s16 yaw, f32 length, f32 width, u8 alpha) {
+    u32 frames = play->state.frames;
+
+    OPEN_DISPS(play->state.gfxCtx);
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gDPSetPrimColor(POLY_XLU_DISP++, 0x80, 0x80, 220, 150, 255, alpha);
+    gDPSetEnvColor(POLY_XLU_DISP++, 120, 0, 200, 128);
+    Matrix_Translate(pos->x, pos->y, pos->z, MTXMODE_NEW);
+    Matrix_RotateY(BINANG_TO_RAD(yaw), MTXMODE_APPLY);
+    Matrix_RotateX(M_PI / 2, MTXMODE_APPLY); // (its flame runs up its +y: turned to run ahead)
+    Matrix_Scale(width / 431.0f, length / 700.0f, width / 431.0f, MTXMODE_APPLY);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_XLU_DISP++, sGdfArrowFireMaterialDL);
+    gSPDisplayList(POLY_XLU_DISP++, Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 255 - (frames * 2) % 256, 0, 64, 32, 1,
+                                                       255 - frames % 256, 511 - (frames * 10) % 512, 64, 64, -2, 0,
+                                                       -1, -10));
+    gSPDisplayList(POLY_XLU_DISP++, sGdfArrowFireModelDL);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void BossGanon_Player_DrawWarlockFire(BossGanon* this, PlayState* play) {
+    const GdfSwordAttack* atk = &sGdfSwordAttacks[GDF_SWORD_ATK_WARLOCK];
+
+    Matrix_Push();
+    // The wind-up: purple fire wrapped round his fist, growing as he holds it back, and licking ahead of it
+    if ((this->actionFunc == BossGanon_Player_SwordAttack) && (this->playerSwordAttack == GDF_SWORD_ATK_WARLOCK) &&
+        (this->playerSwordTimer >= 2) && (this->playerSwordTimer <= atk->impactFrame + 1) && this->playerBladeValid &&
+        !this->playerHidden) {
+        f32 t = (this->playerSwordTimer - 2) / (f32)(atk->impactFrame - 2);
+        Vec3f fist = { (this->playerBladeBase.x + this->playerBladeTip.x) * 0.5f,
+                       (this->playerBladeBase.y + this->playerBladeTip.y) * 0.5f,
+                       (this->playerBladeBase.z + this->playerBladeTip.z) * 0.5f };
+
+        t = CLAMP(t, 0.0f, 1.0f);
+        BossGanon_Player_DrawDinBall(play, &fist, 14.0f + 16.0f * t, (u8)(150 + 105 * t));
+        BossGanon_Player_DrawArrowFlame(play, &fist, this->actor.shape.rot.y + 0x8000, 20.0f + 25.0f * t,
+                                        12.0f + 10.0f * t, 200);
+    }
+    // The landing: a ball of purple fire bursting out where his fist met, and a great tongue of flame thrown ahead
+    if (sGdfWarlockBurst > 0) {
+        f32 u = sGdfWarlockBurst / (f32)sGdfWarlockBurstFrames;
+        f32 grow = 1.0f - SQ(1.0f - MIN(u * 2.0f, 1.0f));
+        u8 alpha = (u8)(255 * CLAMP((1.0f - u) * 1.6f, 0.0f, 1.0f));
+        f32 k = sGdfWarlockBurstScale;
+
+        BossGanon_Player_DrawDinBall(play, &sGdfWarlockBurstPos, (25.0f + 85.0f * grow) * k, alpha);
+        BossGanon_Player_DrawArrowFlame(play, &sGdfWarlockBurstPos, sGdfWarlockBurstYaw, (40.0f + 140.0f * grow) * k,
+                                        (30.0f + 50.0f * grow) * k, alpha);
+    }
+    // The combo's punches: purple fire round the striking fist while it's out
+    if ((this->actionFunc == BossGanon_Player_SwordAttack) && sGdfFists &&
+        (this->playerSwordAttack >= GDF_SWORD_ATK_FIST1) && (this->playerSwordAttack <= GDF_SWORD_ATK_FIST3) &&
+        this->playerBladeValid && !this->playerHidden) {
+        const GdfSwordAttack* p = &sGdfSwordAttacks[this->playerSwordAttack];
+
+        if ((this->playerSwordTimer >= p->activeStart - 1) && (this->playerSwordTimer <= p->activeEnd + 1)) {
+            Vec3f fist = { (this->playerBladeBase.x + this->playerBladeTip.x) * 0.5f,
+                           (this->playerBladeBase.y + this->playerBladeTip.y) * 0.5f,
+                           (this->playerBladeBase.z + this->playerBladeTip.z) * 0.5f };
+
+            BossGanon_Player_DrawDinBall(play, &fist, 12.0f, 190);
+            BossGanon_Player_DrawArrowFlame(play, &fist, this->actor.shape.rot.y + 0x8000, 22.0f, 12.0f, 190);
+        }
+    }
+    Matrix_Pop();
+}
+
+// Into the fists stance: hands free, guard up
+static void BossGanon_Player_EnterFists(BossGanon* this, PlayState* play) {
+    sGdfFists = true;
+    sGdfFistsPending = false;
+    sGdfDagger = false;
+    sPlayerDarkAuraMode = false;
+    sPlayerSwordState = GDF_SWORD_DRAWN;
+    sGdfFistIdleFrame = 0.0f;
+    // (a short grunt as his guard comes up; the body spark is a looping sound and would never stop)
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW);
+    BossGanon_Player_SetupSwordIdle(this, play);
+}
+
+// Mixamo "Stomp": the curb stomp, his right knee drawn up high (arms out for balance) and the boot driven down ahead of
+// him (on the ground at row 22), then back to standing. Bone directions, pelvis, chest, head and the backs of his hands.
+static const Vec3s sGdfClipStomp[57][13] = {
+    { { -4657, -25484, 15129 }, { 6070, -29369, -801 }, { -7819, -28839, -2684 }, { 8987, -26056, -11845 }, { 14926, -25960, -1807 }, { 4549, -21811, 20090 }, { -7685, -20376, -20634 }, { -15386, -25708, -1550 }, { -8387, 1731, -14747 }, { 13302, -1031, 16444 }, { 16663, -14356, 16157 }, { 16976, 23037, 9006 }, { -27739, 8199, -7959 } },
+    { { -5442, -24427, 16544 }, { 5073, -29448, -2662 }, { -8027, -28776, -2741 }, { 9244, -25996, -11780 }, { 16000, -25233, -2704 }, { 5188, -22500, 19153 }, { -7995, -21272, -19585 }, { -15693, -25536, -1286 }, { -8090, 1874, -14810 }, { 13046, -962, 16360 }, { 16664, -14893, 16162 }, { 16511, 22442, 11124 }, { -27340, 10551, -6421 } },
+    { { -5771, -23557, 17656 }, { 4100, -29434, -4101 }, { -8185, -28725, -2805 }, { 9446, -25951, -11719 }, { 16784, -24679, -3042 }, { 5930, -23347, 17881 }, { -8457, -22272, -18233 }, { -15877, -25447, -615 }, { -7768, 2169, -14794 }, { 12745, -971, 16287 }, { 17395, -15524, 15465 }, { 16215, 21263, 13601 }, { -26779, 12700, -4643 } },
+    { { -5632, -22889, 18558 }, { 3372, -29395, -4958 }, { -8478, -28637, -2842 }, { 9794, -25757, -11860 }, { 17280, -24471, -1608 }, { 6169, -23691, 17340 }, { -9336, -23379, -16317 }, { -15699, -25557, 589 }, { -7457, 2524, -14632 }, { 12411, -996, 16211 }, { 18419, -16151, 14310 }, { 15503, 20220, 15836 }, { -26222, 14210, -3233 } },
+    { { -3269, -21862, 20282 }, { -138, -29592, -4932 }, { -8786, -28529, -2981 }, { 10255, -25337, -12365 }, { 17160, -24570, 1363 }, { 5916, -23377, 17847 }, { -10669, -24539, -13564 }, { -14986, -25862, 2563 }, { -7304, 2886, -14548 }, { 12214, -979, 16058 }, { -18588, -16021, -14687 }, { 14808, 19287, 17571 }, { -25801, 15212, -1714 } },
+    { { -1133, -21661, 20724 }, { -2814, -29513, -4587 }, { -8385, -28582, -3575 }, { 10044, -25020, -13157 }, { 16627, -24379, 5404 }, { 5528, -22032, 19597 }, { -12308, -25562, -9752 }, { -13718, -25894, 6425 }, { -7553, 3174, -14769 }, { 12430, -814, 15827 }, { -10065, -15581, -22932 }, { 14312, 19030, 18249 }, { -25715, 15228, 2619 } },
+    { { -46, -22210, 20167 }, { -4255, -29347, -4546 }, { -7105, -28774, -4646 }, { 9019, -24910, -14077 }, { 16494, -23749, 7996 }, { 3354, -20482, 21661 }, { -13855, -26076, -5298 }, { -12139, -25169, 10916 }, { -8237, 3283, -15146 }, { 12736, -508, 15605 }, { -11826, -15172, -21215 }, { 12601, 19300, 19203 }, { -24021, 16007, 8169 } },
+    { { 352, -23186, 19034 }, { -5215, -29120, -4981 }, { -5349, -29078, -5084 }, { 7184, -24298, -16063 }, { 16494, -22677, 10664 }, { 819, -18608, 23518 }, { -15477, -25673, -1161 }, { -10744, -23469, 15290 }, { -9415, 3132, -15589 }, { 13124, -68, 15456 }, { -13466, -14483, -19840 }, { 10037, 19872, 20109 }, { -21472, 17661, 11270 } },
+    { { 679, -24196, 17723 }, { -5946, -28869, -5588 }, { -3215, -29275, -5714 }, { 4665, -23501, -18054 }, { 16705, -20888, 13589 }, { -1537, -16639, 24916 }, { -16936, -24576, 3026 }, { -8959, -21001, 19460 }, { -10837, 2820, -16021 }, { 13546, 430, 15386 }, { -15161, -13867, -18409 }, { 6481, 20632, 20793 }, { -18726, 19730, 12652 } },
+    { { 820, -25106, 16402 }, { -6266, -28724, -5972 }, { -1974, -29386, -5708 }, { 2976, -22477, -19645 }, { 17177, -18665, 16017 }, { -3486, -14956, 25772 }, { -18035, -22836, 7296 }, { -6231, -18349, 22902 }, { -12259, 2517, -16427 }, { 14069, 814, 15365 }, { -16867, -13032, -17137 }, { 2690, 21236, 21019 }, { -15567, 21603, 13820 } },
+    { { 860, -25867, 15171 }, { -6385, -28648, -6207 }, { -2586, -29777, -2583 }, { 3084, -19427, -22651 }, { 18897, -15978, 16959 }, { -3779, -12792, 26872 }, { -18307, -20267, 12414 }, { -1909, -15800, 25431 }, { -13623, 2211, -16775 }, { 14959, 1126, 15387 }, { -19272, -12373, -15279 }, { 1489, 22565, 19712 }, { -10911, 23261, 15488 } },
+    { { 906, -26365, 14285 }, { -6386, -28599, -6428 }, { -4521, -29500, 3054 }, { 5002, -14761, -25634 }, { 21867, -12618, 16206 }, { -2367, -9753, 28272 }, { -17642, -15927, 18305 }, { 3062, -13939, 26388 }, { -14898, 1947, -17074 }, { 15951, 1313, 15402 }, { -20931, -11858, -14101 }, { 3371, 24836, 16486 }, { -2884, 24372, 17253 } },
+    { { 1063, -26486, 14048 }, { -6380, -28526, -6748 }, { -4352, -27663, 10763 }, { 4413, -11259, -27455 }, { 25260, -9063, 13408 }, { 1412, -6604, 29230 }, { -16479, -9967, 23002 }, { 5358, -13404, 26299 }, { -16057, 1869, -17507 }, { 16861, 1189, 15279 }, { -22525, -11251, -13073 }, { 7678, 25931, 12985 }, { 6673, 23648, 17211 } },
+    { { 1364, -26234, 14488 }, { -6392, -28371, -7364 }, { -2924, -23420, 18519 }, { 2962, -10330, -28009 }, { 28111, -5742, 8763 }, { 8185, -4297, 28540 }, { -15665, -3884, 25289 }, { 3755, -13339, 26607 }, { -17101, 1900, -17970 }, { 17726, 879, 15037 }, { -22877, -10614, -13146 }, { 13067, 25532, 8795 }, { 14421, 21653, 14939 } },
+    { { 1833, -25791, 15213 }, { -6448, -28098, -8301 }, { 20, -16481, 25067 }, { 149, -12723, -27168 }, { 29648, -2402, 3903 }, { 15830, -3287, 25271 }, { -16137, 1247, 25260 }, { -1539, -11796, 27540 }, { -18095, 1987, -18493 }, { 18522, 471, 14742 }, { -22176, -10344, -13968 }, { 15644, 25446, 2787 }, { 19086, 19256, 12843 } },
+    { { 2473, -25445, 15699 }, { -6580, -27710, -9427 }, { 3723, -7931, 28692 }, { -3209, -17939, -23830 }, { 29974, 963, -799 }, { 21991, -3520, 20100 }, { -17593, 4581, 23864 }, { -8337, -8964, 27389 }, { -19096, 2044, -19075 }, { 19226, 26, 14494 }, { -22004, -10199, -14401 }, { 13791, 26568, -1990 }, { 19948, 17136, 14438 } },
+    { { 3294, -25206, 15932 }, { -6869, -27136, -10791 }, { 7488, -490, 29046 }, { -6142, -23123, -18099 }, { 29163, 3894, -5861 }, { 26209, -3091, 14267 }, { -19653, 6901, 21590 }, { -14330, -5620, 25750 }, { -20079, 2024, -19663 }, { 19919, -321, 14294 }, { -22334, -10110, -14323 }, { 8761, 28645, -1646 }, { 18567, 14446, 18616 } },
+    { { 4292, -25015, 15994 }, { -7236, -26442, -12185 }, { 10812, 4208, 27666 }, { -7860, -26701, -11193 }, { 27004, 5159, -12008 }, { 28404, -3409, 9033 }, { -22111, 8002, 18630 }, { -18113, -4171, 23548 }, { -21020, 1917, -20189 }, { 20646, -529, 14111 }, { -22358, -10078, -14356 }, { 4450, 29599, 2029 }, { 15907, 12976, 21877 } },
+    { { 5517, -24741, 16046 }, { -7766, -25225, -14262 }, { 13353, 5159, 26364 }, { -8723, -28072, -5988 }, { 23460, 4459, -18159 }, { 29114, -4321, 5806 }, { -24683, 7949, 15084 }, { -19632, -4518, 22230 }, { -21874, 1686, -20341 }, { 21644, -356, 14123 }, { -22419, -10115, -14222 }, { 2749, 29607, 3983 }, { 12754, 14402, 23020 } },
+    { { 6876, -24568, 15784 }, { -8548, -23730, -16243 }, { 15305, 2208, 25707 }, { -9859, -28168, -3058 }, { 19271, 3381, -22742 }, { 28874, -5608, 5901 }, { -27233, 6386, 10844 }, { -20128, -5908, 21447 }, { -22649, 1374, -20225 }, { 22529, -40, 14317 }, { -22715, -9945, -13967 }, { -11, 29414, 5901 }, { 8302, 17849, 22638 } },
+    { { 8148, -24585, 15139 }, { -9518, -22300, -17668 }, { 15453, -5015, 25220 }, { -9087, -28590, -172 }, { 15449, 2146, -25627 }, { 28059, -8107, 6853 }, { -29332, 2538, 5762 }, { -19390, -8426, 21285 }, { -23338, 964, -19973 }, { 23055, 394, 14620 }, { -23082, -9853, -13693 }, { -1071, 29223, 6698 }, { 1335, 22650, 19626 } },
+    { { 9087, -24531, 14685 }, { -10219, -20966, -18868 }, { 13528, -15050, 22147 }, { -6132, -28903, 5195 }, { 11840, 643, -27557 }, { 26956, -11754, 5935 }, { -29794, -2632, 2318 }, { -17951, -10733, 21507 }, { -23959, 420, -19574 }, { 23398, 976, 15051 }, { -23583, -9898, -13357 }, { 514, 28783, 8442 }, { -4094, 24973, 16112 } },
+    { { 10163, -24361, 14256 }, { -11434, -19255, -19963 }, { 13206, -18213, 19847 }, { -5926, -28679, 6514 }, { 9480, -2703, -28334 }, { 24745, -16606, 3454 }, { -27993, -9966, 4129 }, { -14222, -14204, 22271 }, { -24622, -96, -18971 }, { 23868, 1580, 15566 }, { -24389, -9941, -12902 }, { 5169, 27699, 10298 }, { -8235, 25993, 12511 } },
+    { { 11447, -24156, 13618 }, { -12905, -17660, -20532 }, { 14446, -15877, 20958 }, { -7724, -28702, 4067 }, { 4298, -13132, -26629 }, { 22473, -19715, 2509 }, { -22984, -17329, 8452 }, { -7709, -17678, 22979 }, { -25236, -593, -18290 }, { 24463, 2215, 16131 }, { -25135, -9899, -12556 }, { 9079, 28053, 5534 }, { -12227, 25463, 10107 } },
+    { { 12652, -23978, 12846 }, { -14434, -16979, -20084 }, { 14547, -15819, 20932 }, { -8366, -28552, 3849 }, { 2445, -22495, -19697 }, { 19471, -22184, 5363 }, { -15957, -22245, 12269 }, { 1862, -18245, 23741 }, { -25584, -1061, -17768 }, { 24777, 2808, 16655 }, { -24951, -9703, -12810 }, { 8876, 28381, -3967 }, { -12838, 25415, 9447 } },
+    { { 13682, -24322, 11011 }, { -15926, -16995, -18909 }, { 13809, -17490, 20085 }, { -8117, -28424, 5119 }, { 3470, -26485, -13656 }, { 15370, -21646, 13972 }, { -9153, -24483, 14725 }, { 12278, -15107, 22826 }, { -25655, -1443, -17489 }, { 24908, 3317, 17002 }, { -23660, -9089, -13411 }, { 11310, 25727, -10498 }, { -11307, 26905, 6947 } },
+    { { 13467, -25052, 9540 }, { -16453, -17886, -17590 }, { 12863, -18713, 19605 }, { -7405, -28404, 6195 }, { 6382, -28755, -5692 }, { 8767, -16984, 23123 }, { -4487, -23717, 17815 }, { 22098, -6214, 19315 }, { -25242, -1636, -17617 }, { 24596, 3665, 17033 }, { -24186, -10203, -12042 }, { 17065, 21344, -12379 }, { -11268, 27772, -1320 } },
+    { { 12400, -25733, 9169 }, { -16253, -18994, -16585 }, { 11801, -19584, 19422 }, { -6441, -28244, 7796 }, { 11063, -27837, 1640 }, { 1380, -13164, 26922 }, { -2147, -20975, 21341 }, { 26505, 4073, 13451 }, { -24738, -1449, -17698 }, { 23950, 3721, 16909 }, { -25462, -11145, -10830 }, { 20704, 21398, -3668 }, { -15415, 25229, -5088 } },
+    { { 11049, -26263, 9389 }, { -15681, -20330, -15518 }, { 10735, -19543, 20070 }, { -5235, -28291, 8497 }, { 15408, -24072, 9117 }, { -5762, -9371, 27910 }, { -1449, -16551, 24980 }, { 26474, 12682, 6189 }, { -24129, -1085, -17828 }, { 23038, 3620, 16625 }, { -25083, -11719, -10864 }, { 15422, 24862, 6639 }, { -18863, 22845, -4720 } },
+    { { 9629, -26378, 10559 }, { -14750, -21598, -14697 }, { 9664, -18876, 21221 }, { -4238, -28802, 7243 }, { 18046, -18674, 15021 }, { -10602, -5795, 27459 }, { -2503, -12427, 27190 }, { 24185, 17727, 919 }, { -23418, -618, -18036 }, { 21835, 3255, 16262 }, { -23996, -11965, -11579 }, { 6467, 27230, 10803 }, { -22076, 20004, -3535 } },
+    { { 8175, -26282, 11934 }, { -13667, -22811, -13888 }, { 8659, -17694, 22627 }, { -3413, -29448, 4599 }, { 19921, -13354, 18023 }, { -13447, -1838, 26754 }, { -4843, -8863, 28249 }, { 21697, 20548, -2647 }, { -22689, -105, -18225 }, { 20536, 2756, 15991 }, { -23092, -12183, -12113 }, { 2531, 28649, 8533 }, { -24756, 16672, -3031 } },
+    { { 6892, -26201, 12885 }, { -12719, -24050, -12642 }, { 7531, -16533, 23874 }, { -2609, -29854, 1393 }, { 21706, -9425, 18439 }, { -14092, 3256, 26283 }, { -8057, -6651, 28122 }, { 19902, 22069, -4110 }, { -21940, 451, -18363 }, { 19355, 2156, 15794 }, { -22948, -12354, -12037 }, { 1519, 29734, 3689 }, { -26299, 13748, -4398 } },
+    { { 5828, -26226, 13350 }, { -12014, -25264, -10835 }, { 6339, -15636, 24806 }, { -2120, -29841, -2242 }, { 23470, -5672, 17804 }, { -13520, 8634, 25351 }, { -11784, -5605, 27013 }, { 18846, 23009, -3927 }, { -21107, 1084, -18395 }, { 18281, 1456, 15646 }, { -23350, -12852, -11549 }, { 2814, 29796, -2073 }, { -26746, 11485, -7262 } },
+    { { 4754, -26345, 13539 }, { -11306, -26312, -8935 }, { 4769, -15232, 25401 }, { -1615, -29414, -5678 }, { 24664, -3665, 16681 }, { -12894, 12116, 24227 }, { -15295, -5761, 25157 }, { 18153, 23778, -2253 }, { -20154, 1782, -18287 }, { 17342, 718, 15540 }, { -23747, -13747, -11065 }, { 6257, 28530, -6848 }, { -25924, 10594, -10758 } },
+    { { 3737, -26534, 13489 }, { -10558, -27183, -7044 }, { 2620, -15384, 25622 }, { -619, -28568, -9136 }, { 25663, -3158, 15214 }, { -12362, 14004, 23475 }, { -18174, -7248, 22741 }, { 17604, 24286, 528 }, { -19092, 2508, -18069 }, { 16526, -23, 15482 }, { -24945, -14960, -9757 }, { 8380, 26810, -10536 }, { -25135, 10735, -12370 } },
+    { { 2795, -26768, 13254 }, { -9770, -27894, -5148 }, { 131, -16521, 25041 }, { 974, -26836, -13375 }, { 26432, -3488, 13754 }, { -12257, 14938, 22948 }, { -20475, -9482, 19770 }, { 17127, 24316, 3926 }, { -17941, 3196, -17765 }, { 15782, -734, 15488 }, { 31363, -16019, -443 }, { 9362, 25818, -12074 }, { -24749, 11108, -12811 } },
+    { { 2122, -26972, 12962 }, { -9087, -28340, -3776 }, { -3041, -18235, 23627 }, { 3865, -24595, -16738 }, { 27116, -3789, 12263 }, { -12433, 15588, 22415 }, { -21680, -11957, 16941 }, { 16374, 24038, 7352 }, { -16707, 3707, -17300 }, { 15111, -1255, 15594 }, { 14257, -15346, 16872 }, { 9720, 25221, -13016 }, { -24612, 12136, -12122 } },
+    { { 1678, -27131, 12693 }, { -8539, -28634, -2677 }, { -6160, -20420, 21097 }, { 7057, -21993, -19145 }, { 27517, -5248, 10738 }, { -12484, 15595, 22382 }, { -21951, -14543, 14375 }, { 15441, 23389, 10701 }, { -15487, 4044, -16784 }, { 14598, -1590, 15715 }, { 13475, -14609, 17804 }, { 11530, 24770, -12390 }, { -23916, 13713, -11832 } },
+    { { 1273, -27311, 12348 }, { -7954, -28883, -1585 }, { -9013, -22909, 17145 }, { 10189, -19564, -20333 }, { 27393, -7998, 9254 }, { -12284, 14950, 22926 }, { -21787, -17012, 11659 }, { 14163, 22435, 14004 }, { -14280, 4279, -16264 }, { 14135, -1841, 15853 }, { 12512, -14425, 18991 }, { 14173, 24096, -10887 }, { -23199, 15422, -11133 } },
+    { { 1055, -27403, 12165 }, { -7542, -29026, -793 }, { -10835, -25292, 11954 }, { 12337, -18090, -20507 }, { 26453, -11744, 7896 }, { -11673, 14368, 23607 }, { -21214, -19169, 9084 }, { 12762, 21164, 17007 }, { -13261, 4339, -15836 }, { 13791, -1931, 15948 }, { 12095, -14341, 19578 }, { 16456, 23165, -9623 }, { -22671, 17100, -9674 } },
+    { { 955, -27438, 12094 }, { -7215, -29119, -179 }, { -11186, -27062, 6522 }, { 13115, -18187, -19930 }, { 24460, -15876, 7046 }, { -11229, 13739, 24190 }, { -20204, -21197, 6519 }, { 11197, 19524, 19835 }, { -12302, 4340, -15451 }, { 13435, -1983, 16028 }, { 11863, -14275, 19956 }, { 17786, 22691, -8292 }, { -22545, 18167, -7853 } },
+    { { 907, -27308, 12387 }, { -6939, -29180, 630 }, { -10012, -28215, 1912 }, { 12236, -19678, -19054 }, { 21854, -19728, 5763 }, { -9981, 12696, 25282 }, { -18832, -23060, 3687 }, { 9217, 16954, 22970 }, { -11389, 4291, -15077 }, { 13098, -2018, 16105 }, { 11762, -14233, 20183 }, { 18201, 22548, -7767 }, { -22873, 18331, -6387 } },
+    { { 903, -26975, 13097 }, { -6814, -29187, 1292 }, { -8113, -28819, -1905 }, { 10394, -21885, -17693 }, { 18865, -22903, 4425 }, { -8295, 10118, 26997 }, { -17290, -24506, 713 }, { 6929, 13501, 25879 }, { -10599, 4191, -14765 }, { 12731, -2030, 16167 }, { 11824, -14271, 20204 }, { 18592, 22274, -7631 }, { -23150, 18349, -5233 } },
+    { { 1005, -26204, 14572 }, { -6411, -29286, 1104 }, { -5697, -29185, -3972 }, { 7645, -23884, -16465 }, { 16248, -25006, 3276 }, { -6984, 6290, 28490 }, { -15259, -25742, -2129 }, { 4548, 9459, 28104 }, { -9925, 4065, -14529 }, { 12367, -2045, 16236 }, { 12081, -14297, 20026 }, { 19169, 22068, -6749 }, { -23662, 18026, -3894 } },
+    { { 800, -24810, 16846 }, { -4415, -29662, -808 }, { -4164, -29259, -5152 }, { 6442, -25080, -15149 }, { 14022, -26406, 2473 }, { -5864, 1754, 29369 }, { -13075, -26622, -4506 }, { 2156, 4547, 29575 }, { -9330, 3908, -14333 }, { 12014, -2050, 16312 }, { 12898, -14188, 19241 }, { 19329, 22615, -3864 }, { -24360, 17356, -2308 } },
+    { { -187, -23756, 18320 }, { -1847, -29866, -2147 }, { -3858, -29350, -4870 }, { 6313, -25662, -14200 }, { 12363, -27258, 2034 }, { -5094, -2814, 29430 }, { -11033, -27134, -6485 }, { 126, -549, 29995 }, { -8862, 3710, -14185 }, { 11690, -2035, 16400 }, { 13996, -13928, 18093 }, { 19471, 22814, -629 }, { -25497, 15801, 472 } },
+    { { -916, -23244, 18943 }, { -436, -29898, -2439 }, { -4394, -29363, -4304 }, { 6315, -25975, -13616 }, { 11450, -27679, 1664 }, { -4656, -7194, 28750 }, { -9365, -27283, -8242 }, { -1543, -5107, 29522 }, { -8521, 3498, -14100 }, { 11448, -1999, 16486 }, { 14627, -13718, 17440 }, { 20043, 22239, 1922 }, { -26807, 13075, 3224 } },
+    { { -1675, -22890, 19319 }, { 947, -29881, -2493 }, { -5681, -29264, -3370 }, { 7133, -25851, -13447 }, { 10977, -27867, 1716 }, { -4868, -11068, 27456 }, { -8037, -26952, -10440 }, { -3502, -10622, 27837 }, { -8249, 3278, -14044 }, { 11211, -1944, 16554 }, { 14818, -13607, 17330 }, { 21787, 20355, 3312 }, { -27613, 11169, 3575 } },
+    { { -2563, -22967, 19129 }, { 1738, -29885, -1972 }, { -6947, -29073, -2552 }, { 7970, -25796, -13079 }, { 11330, -27728, 1664 }, { -4527, -14463, 25891 }, { -6975, -26084, -13076 }, { -5730, -17374, 23776 }, { -8030, 3067, -14020 }, { 11027, -1878, 16610 }, { 14894, -13543, 17372 }, { 23105, 18518, 4821 }, { -27999, 10041, 3900 } },
+    { { -3811, -23416, 18362 }, { 3185, -29793, -1504 }, { -7917, -28882, -1775 }, { 8612, -25792, -12674 }, { 12128, -27392, 1610 }, { -3899, -16959, 24437 }, { -6129, -25160, -15146 }, { -7845, -22219, 18569 }, { -7882, 2854, -14015 }, { 10945, -1798, 16658 }, { 14980, -13514, 17413 }, { 23102, 18245, 5781 }, { -28178, 9690, 3477 } },
+    { { -4627, -24011, 17381 }, { 4501, -29642, -1054 }, { -8378, -28773, -1380 }, { 8979, -25819, -12360 }, { 13143, -26922, 1578 }, { -2600, -18784, 23246 }, { -5433, -24310, -16718 }, { -9068, -25585, 12774 }, { -7870, 2659, -14051 }, { 11050, -1695, 16685 }, { 15170, -13553, 17342 }, { 21887, 19370, 6763 }, { -28272, 9567, 3029 } },
+    { { -5063, -24822, 16070 }, { 5848, -29418, -607 }, { -8392, -28773, -1293 }, { 9081, -25842, -12236 }, { 14105, -26442, 1369 }, { -900, -20055, 22293 }, { -5125, -23588, -17814 }, { -9625, -27382, 7590 }, { -7970, 2476, -14125 }, { 11321, -1574, 16690 }, { 15587, -13659, 16983 }, { 20704, 20270, 7776 }, { -28485, 9188, 2052 } },
+    { { -5104, -25163, 15516 }, { 6399, -29307, -379 }, { -8400, -28772, -1267 }, { 9214, -25821, -12181 }, { 14746, -26117, 672 }, { 832, -20858, 21546 }, { -5191, -22959, -18600 }, { -10053, -28029, 3647 }, { -8071, 2312, -14221 }, { 11638, -1455, 16682 }, { 16133, -13788, 16529 }, { 19975, 20615, 8718 }, { -28744, 8583, -377 } },
+    { { -4890, -25126, 15645 }, { 6185, -29353, -356 }, { -8407, -28766, -1362 }, { 9357, -25809, -12097 }, { 14954, -26007, -16 }, { 2202, -21421, 20888 }, { -5474, -22318, -19286 }, { -10625, -28046, 733 }, { -8166, 2162, -14334 }, { 11990, -1341, 16658 }, { 16402, -13900, 16332 }, { 19439, 20865, 9316 }, { -28648, 8086, -3732 } },
+    { { -4787, -25201, 15556 }, { 6161, -29358, -415 }, { -8329, -28773, -1658 }, { 9400, -25842, -11993 }, { 14977, -25988, -537 }, { 3073, -21732, 20452 }, { -5980, -21629, -19911 }, { -11718, -27600, -958 }, { -8254, 2012, -14459 }, { 12378, -1230, 16613 }, { 16312, -14050, 16481 }, { 18833, 21330, 9505 }, { -28111, 7794, -7002 } },
+    { { -4695, -25301, 15422 }, { 6127, -29363, -535 }, { -8178, -28792, -2036 }, { 9344, -25901, -11909 }, { 14947, -25988, -1087 }, { 3744, -21814, 20252 }, { -6658, -20932, -20434 }, { -13235, -26856, -1889 }, { -8335, 1864, -14590 }, { 12817, -1122, 16548 }, { 16251, -14214, 16585 }, { 17826, 22149, 9576 }, { -27466, 7646, -9336 } },
+    { { -4655, -25483, 15130 }, { 6068, -29369, -803 }, { -7819, -28838, -2685 }, { 8988, -26056, -11844 }, { 14926, -25960, -1806 }, { 4549, -21810, 20090 }, { -7685, -20376, -20634 }, { -15386, -25708, -1550 }, { -8387, 1731, -14747 }, { 13302, -1031, 16444 }, { 16663, -14356, 16157 }, { 16976, 23037, 9006 }, { -27739, 8199, -7959 } },
+};
+
+#define GDF_STOMP_FRAMES 30
+#define GDF_STOMP_IMPACT 12 // the boot hits the ground (the clip's row 22)
+// Game frames to clip rows: the knee drawn up fast, held at the top a moment, slammed down, a beat on it, then up
+static const GdfClipKey sGdfStompKeys[] = { { 0, 0 }, { 7, 12 }, { 10, 18 }, { GDF_STOMP_IMPACT, 22 }, { 20, 34 },
+                                             { GDF_STOMP_FRAMES, 56 } };
+
+void BossGanon_Player_CurbStomp(BossGanon* this, PlayState* play);
+static s16 sGdfStompTimer = 0;
+
+// R + B on the ground: the curb stomp (in the air, the pound)
+static void BossGanon_Player_SetupStompOrPound(BossGanon* this, PlayState* play) {
+    if (!this->playerGrounded) {
+        BossGanon_Player_SetupPound(this, play);
+        return;
+    }
+    // Invasion mode: his attacks cost magic (as the pound)
+    if (!GdfInvasion_PayAttack(8)) {
+        return;
+    }
+    this->actionFunc = BossGanon_Player_CurbStomp;
+    sGdfStompTimer = 0;
+    this->playerWalkWeight = 0.0f;
+    this->unk_19C = 0;
+}
+
+void BossGanon_Player_CurbStomp(BossGanon* this, PlayState* play) {
+    s32 t = sGdfStompTimer;
+    f32 w = BossGanon_Player_SmoothStep(CLAMP((t + 1) / 3.0f, 0.0f, 1.0f) *
+                                        CLAMP((GDF_STOMP_FRAMES - t) / 6.0f, 0.0f, 1.0f));
+    f32 sinY = Math_SinS(this->actor.shape.rot.y);
+    f32 cosY = Math_CosS(this->actor.shape.rot.y);
+    Vec3f boot;
+    s32 i;
+
+    SkelAnime_Update(&this->skelAnime);
+    sGdfFastGroundTimer = MAX(sGdfFastGroundTimer, 2); // (his standing foot on the floor as the pose dips)
+    BossGanon_Player_ApplyClip(this, sGdfClipStomp, ARRAY_COUNT(sGdfClipStomp),
+                               BossGanon_Player_ClipFrame(sGdfStompKeys, ARRAY_COUNT(sGdfStompKeys), t), false, w,
+                               1.0f);
+    sCape->backPush = -3.0f;
+    sCape->backSwayMagnitude = 1.0f;
+    sCape->sideSwayMagnitude = -2.0f;
+
+    // (his right boot: ahead of him and to his right, on the floor)
+    boot.x = this->actor.world.pos.x - cosY * 14.0f + sinY * 26.0f;
+    boot.y = this->playerFloorY;
+    boot.z = this->actor.world.pos.z + sinY * 14.0f + cosY * 26.0f;
+
+    if (t == 3) {
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_HIT_GND); // the knee comes up
+    }
+    if (t == GDF_STOMP_IMPACT) {
+        // Down: the pound's quake, its impact, the light bursting out of the ground and the shockwave, from his boot
+        Actor_RequestQuakeAndRumble(&this->actor, play, 8, 16);
+        Rumble_Request(0.0f, 255, 20, 30);
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_HIT_GND_IMP);
+        Audio_PlayActorSound2(&this->actor, NA_SE_IT_HAMMER_HIT);
+        this->unk_19C = 35;
+        for (i = 0; i < 50; i++) {
+            Vec3f vel = { Rand_CenteredFloat(25.0f), Rand_ZeroFloat(17.0f), Rand_CenteredFloat(25.0f) };
+
+            BossGanonEff_SpawnLightRay(play, &boot, &vel, &sZeroVec, Rand_ZeroFloat(300.0f) + 500.0f, 13.0f, 0x1E);
+        }
+    }
+    if ((this->unk_19C == 35) || (this->unk_19C == 30) || (this->unk_19C == 25)) {
+        BossGanonEff_SpawnDustLight(play, &boot, 0, 3.0f, this->unk_19C - 25);
+    }
+    if (this->unk_19C == 35) {
+        BossGanonEff_SpawnShockwave(play, &boot, 0, 3.0f);
+    }
+    // It hurts enemies around his boot in two pulses as it spreads (as the pound)
+    if ((this->unk_19C == 35) || (this->unk_19C == 27)) {
+        this->collider.dim.radius = (this->unk_19C == 35) ? 110 : 250;
+        this->collider.dim.height = 80;
+        this->collider.dim.yShift = 0;
+        this->collider.dim.pos.x = boot.x;
+        this->collider.dim.pos.y = boot.y - 20.0f;
+        this->collider.dim.pos.z = boot.z;
+        BossGanon_Player_SetAT(this, play);
+    }
+
+    sGdfStompTimer++;
+    if (sGdfStompTimer >= GDF_STOMP_FRAMES) {
+        BossGanon_Player_SetupFloat(this, play);
+        sGdfFastGroundTimer = 16; // (onto his feet through the blend into his idle)
+    }
+}
 
 // Walking with the trident: the plain walk (its legs, torso and free left arm; his right arm keeps the trident as his
 // stance holds it), giving way to the clip's run as he speeds up, both in step with his walk (the walk's right heel
 // comes down at its frame 31, the run's at 17)
+static void BossGanon_Player_ApplyTridentRun(BossGanon* this) {
+    f32 phase;
+    f32 walk;
+
+    if (!BossGanon_Player_HasTrident() || !this->playerGrounded || (this->playerWalkWeight <= 0.0f)) {
+        return;
+    }
+    phase = (this->playerWalkFrame - 1.0f) / GDF_WALK_CYCLE_FRAMES;
+    phase -= floorf(phase);
+    walk = BossGanon_Player_TridentWalkAmount(sGdfWalkSpeed);
+    if (walk > 0.0f) {
+        sGdfClipKeepArm = 1;
+        BossGanon_Player_ApplyClip(this, sGdfClipWalk, ARRAY_COUNT(sGdfClipWalk),
+                                   31.0f + phase * ARRAY_COUNT(sGdfClipWalk), true, this->playerWalkWeight * walk,
+                                   1.0f);
+        sGdfClipKeepArm = -1;
+    }
+    if (walk < 1.0f) {
+        // (his right arm keeps the stance's hold running too: the spear trailing low behind him, not carried out
+        // ahead, where a stumble would put it through him)
+        sGdfClipKeepArm = (sPlayerSwordState == GDF_SWORD_DRAWN) ? 1 : -1;
+        BossGanon_Player_ApplyClip(this, sGdfClipRun, ARRAY_COUNT(sGdfClipRun),
+                                   17.0f + phase * ARRAY_COUNT(sGdfClipRun), true,
+                                   this->playerWalkWeight * (1.0f - walk), 1.0f);
+        sGdfClipKeepArm = -1;
+    }
+}
 
 // The dagger in his right fist: its hilt (his fist closed round the middle of it) and the curved blade going on from
 // the hilt's line, the hilt's line laid along his grip as the sword's is. (Knife space to the sword frame: x stays
 // across, the blade's way out of the hilt becomes the sword's +z.)
 #define GDF_DAGGER_ROLL_DEG 0.0f // turned about the blade (0: its curve's plane across his fist)
 
+static void BossGanon_Player_DrawDagger(BossGanon* this, PlayState* play) {
+    static MtxF sToFrame = { {
+        { 1.0f, 0.0f, 0.0f, 0.0f },
+        { 0.0f, -0.3539f, -0.9353f, 0.0f },
+        { 0.0f, 0.9353f, -0.3539f, 0.0f },
+        { 0.0f, 0.0f, 0.0f, 1.0f },
+    } };
+    Vec3f foot;
+    Vec3f point;
+    Vec3f base;
+    Vec3f tip;
+    f32 ty, tz, ny, nz;
+
+    if ((sPlayerSwordState != GDF_SWORD_DRAWN) || !this->playerHandMtxValid || (sGdfKnifeState != 1) ||
+        !BossGanon_Player_BuildDagger()) {
+        this->playerBladeValid = false;
+        return;
+    }
+    OPEN_DISPS(play->state.gfxCtx);
+    Matrix_Push();
+    Matrix_Put(&this->playerRightHandMtx);
+    Matrix_Translate(GDF_GRIP_X, GDF_GRIP_Y, GDF_GRIP_Z, MTXMODE_APPLY);
+    Matrix_RotateX(M_PI, MTXMODE_APPLY);
+    Matrix_RotateZ(DEG_TO_RAD(GDF_DAGGER_ROLL_DEG), MTXMODE_APPLY);
+    Matrix_Mult(&sToFrame, MTXMODE_APPLY);
+    Matrix_Scale(sGdfKnifeScale, sGdfKnifeScale, sGdfKnifeScale, MTXMODE_APPLY);
+    Matrix_Translate(-GDF_DAGGER_HILT_X, -GDF_DAGGER_HILT_Y, -GDF_DAGGER_HILT_Z, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_OPA_DISP++, sGdfHiltGfx);
+    gSPDisplayList(POLY_OPA_DISP++, sGdfBladeGfx);
+    // Its edge for hits: from the hilt's mouth to the point
+    BossGanon_Player_DaggerPoint(0.0f, 0.0f, 0.0f, &foot, &ty, &tz, &ny, &nz);
+    BossGanon_Player_DaggerPoint(GDF_KSWORD_LEN, 0.0f, 0.0f, &point, &ty, &tz, &ny, &nz);
+    Matrix_MultVec3f(&foot, &base);
+    Matrix_MultVec3f(&point, &tip);
+    BossGanon_Player_SetBlade(this, &base, &tip);
+    Matrix_Pop();
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 // The opening in Link's house: instead of lying in Link's bed, Ganondorf leans against the wall beside it, arms crossed
 // and head bowed, brooding, for as long as the scene's cutscene runs. The arms were posed offline with IK on his
 // skeleton (each forearm across his chest, the fist tucked by the other arm's biceps).
-#define GDF_BROOD_LEAN_DEG 9.0f // leaning back against the wall
-#define GDF_BROOD_NOD_DEG 20.0f // head bowed
-#define GDF_BROOD_SPOT_X 74.0f  // beside the bed (the bed is against the back wall, x -35 to 35)
+#define GDF_BROOD_LEAN_DEG 9.0f  // leaning back against the wall
+#define GDF_BROOD_NOD_DEG 20.0f  // head bowed
+#define GDF_BROOD_SPOT_X 74.0f   // beside the bed (the bed is against the back wall, x -35 to 35)
 #define GDF_BROOD_SPOT_Z 104.0f
 
-// clang-format off
 static const Vec3s sGdfBroodArms[8] = {
-    { -7405, -16897, -9782 }, { 216, -3305, -14623 },  { 877, -5668, -15566 }, { -914, -765, -2736 }, // left 2-5
-    { 8017, 21399, -8564 },   { 30700, 25088, 19765 }, { 589, 4570, -15445 },  { 2258, -798, -1675 }, // right 6-9
+    { -7405, -16897, -9782 }, { 216, -3305, -14623 }, { 877, -5668, -15566 },  { -914, -765, -2736 }, // left 2-5
+    { 8017, 21399, -8564 },   { 30700, 25088, 19765 }, { 589, 4570, -15445 }, { 2258, -798, -1675 }, // right 6-9
 };
-// clang-format on
 
 void BossGanon_Player_Brood(BossGanon* this, PlayState* play);
 
 static s32 BossGanon_Player_ShouldBrood(PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
     return 0;
 }
 
 static void BossGanon_Player_SetupBrood(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, 0.0f);
+    this->actionFunc = BossGanon_Player_Brood;
+    this->handLightBallScale = 0.0f;
+    this->playerBtnHeld = 0;
+    this->playerWalkWeight = 0.0f;
+    this->playerSprintWeight = 0.0f;
 }
 
 void BossGanon_Player_Brood(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    Vec3s* joints = this->skelAnime.jointTable;
+    GdfMat3 rootRot;
+    GdfMat3 torso;
+    GdfMat3 body;
+    GdfMat3 neck;
+    GdfMat3 rot;
+    GdfMat3 tmp;
+    s32 i;
+
+    SkelAnime_Update(&this->skelAnime);
+    this->legSwayEnabled = false;
+
+    for (i = 0; i < 8; i++) {
+        joints[1 + 2 + i] = sGdfBroodArms[i];
+    }
+
+    // Head bowed: the neck (limb 10, under the torso) turns forward about his sideways axis
+    BossGanon_Pg_FromRot(&joints[1 + 0], rootRot);
+    BossGanon_Pg_FromRot(&joints[1 + 1], tmp);
+    BossGanon_Pg_Mul(rootRot, tmp, body, false);
+    BossGanon_Pg_FromRot(&joints[1 + 10], tmp);
+    BossGanon_Pg_Mul(body, tmp, neck, false);
+    BossGanon_Pg_RotX(GDF_BROOD_NOD_DEG, rot);
+    BossGanon_Pg_Mul(rot, neck, tmp, false);
+    BossGanon_Pg_Mul(body, tmp, neck, true);
+    BossGanon_Pg_ToRot(neck, &joints[1 + 10]);
+
+    // Leaning back on the wall: the whole body tips back about his hips, feet a little forward
+    BossGanon_Pg_RotX(-GDF_BROOD_LEAN_DEG, rot);
+    BossGanon_Pg_Mul(rot, rootRot, torso, false);
+    BossGanon_Pg_ToRot(torso, &joints[1 + 0]);
 }
 
 // Where he stands, facing into the room, his feet on the floor
 static void BossGanon_Player_PlaceBrood(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    static Vec3f sCenter = { 0.0f, 0.0f, 0.0f };
+    CollisionPoly* poly;
+    Vec3f spot = { GDF_BROOD_SPOT_X, 100.0f, GDF_BROOD_SPOT_Z };
+    f32 floorY = BgCheck_EntityRaycastFloor1(&play->colCtx, &poly, &spot);
+
+    // His ankles stand GDF_ANKLE_HEIGHT above the floor, from this frame's pose (as UpdateGroundOffset does; the last
+    // draw's ankles were stale or wrong here, and he stood sunk to his shins in the floor)
+    f32 ankleAboveRoot = BossGanon_Player_PoseLowest(this);
+
+    if ((ankleAboveRoot < -300.0f) || (ankleAboveRoot > 100.0f)) {
+        ankleAboveRoot = GDF_ANKLE_HEIGHT; // (not a sensible pose: stand on the floor)
+    }
+    spot.y = ((floorY > BGCHECK_Y_MIN) ? floorY : 0.0f) + GDF_ANKLE_HEIGHT - ankleAboveRoot;
+    this->actor.world.pos = spot;
+    this->actor.prevPos = spot;
+    this->actor.shape.rot.y = this->actor.world.rot.y = this->actor.yawTowardsPlayer = Math_Vec3f_Yaw(&spot, &sCenter);
+    this->playerAimYaw = this->actor.yawTowardsPlayer;
+    this->actor.velocity.x = this->actor.velocity.y = this->actor.velocity.z = 0.0f;
 }
 
 // Blade (or spear) positions for the hitbox and the trail
+static void BossGanon_Player_SetBlade(BossGanon* this, Vec3f* base, Vec3f* tip) {
+    const GdfSwordAttack* atk = &sGdfSwordAttacks[this->playerSwordAttack];
+    u8 swinging;
+
+    if (this->playerBladeValid) {
+        this->playerBladeBasePrev = this->playerBladeBase;
+        this->playerBladeTipPrev = this->playerBladeTip;
+    } else {
+        this->playerBladeBasePrev = *base;
+        this->playerBladeTipPrev = *tip;
+    }
+    this->playerBladeBase = *base;
+    this->playerBladeTip = *tip;
+    this->playerBladeValid = true;
+
+    // Trail while swinging (not for the fists: their purple fire is all that shows)
+    swinging = !sGdfFists && (this->actionFunc == BossGanon_Player_SwordAttack) &&
+               (this->playerSwordTimer >= atk->activeStart - 1) && (this->playerSwordTimer <= atk->activeEnd + 1);
+    if ((this->playerSwordBlure >= 0) && (this->playerSwordBlure < TOTAL_EFFECT_COUNT)) {
+        if (swinging) {
+            EffectBlure_AddVertex(Effect_GetByIndex(this->playerSwordBlure), tip, base);
+        } else {
+            EffectBlure_AddSpace(Effect_GetByIndex(this->playerSwordBlure));
+        }
+    }
+}
+
+// The trident stance's hold is on: drawn, in his hand, at rest (standing, walking, running; not mid-attack or guarding)
+static s32 BossGanon_Player_TridentHeld(BossGanon* this) {
+    return BossGanon_Player_HasTrident() && (sPlayerSwordState == GDF_SWORD_DRAWN) &&
+           (sGdfTridentState == GDF_TRIDENT_IN_HAND) &&
+           (((this->actionFunc == BossGanon_Player_SwordIdle) &&
+             ((this->playerGuardWeight < 0.5f) || (GdfTune("trident.cape_guard", 1.0f) != 0.0f))) ||
+            (this->actionFunc == BossGanon_Player_Laugh)); // (his taunt too)
+}
+
+// The trident's way in the world while he holds it so (the user's numbers: yaw -1165, i.e. -85, pitch 30, roll 90;
+// gripped at 900)
+static void BossGanon_Player_TridentStanceRot(BossGanon* this, u8 mode) {
+    Matrix_RotateY(BINANG_TO_RAD(this->actor.shape.rot.y), mode);
+    Matrix_RotateY(DEG_TO_RAD(GdfTune("trident.stance_yaw", -85.0f)), MTXMODE_APPLY);
+    Matrix_RotateX(DEG_TO_RAD(GdfTune("trident.stance_pitch", 30.0f)), MTXMODE_APPLY);
+    Matrix_RotateZ(DEG_TO_RAD(GdfTune("trident.stance_roll", 90.0f)), MTXMODE_APPLY);
+}
+
+// His right hand's rotation (limb 10, in its parent's space) for the hold: the sword frame comes out of the hand turned
+// half round about x, so the hand is the trident's way turned back again. Called from the limb callback, with the
+// parent limb's matrix on top of the stack.
+static void BossGanon_Player_TridentHand(BossGanon* this, Vec3s* rot) {
+    MtxF parent;
+    MtxF want;
+    MtxF local;
+    f32 len[3];
+    f32 p[3][3];
+    f32 w[3][3];
+    s32 r;
+    s32 c;
+    s32 k;
+
+    Matrix_Get(&parent);
+    Matrix_Push();
+    BossGanon_Player_TridentStanceRot(this, MTXMODE_NEW);
+    Matrix_RotateX(M_PI, MTXMODE_APPLY);
+    Matrix_Get(&want);
+    Matrix_Pop();
+
+    // The parent's rotation, its scale taken out (columns to unit length)
+    p[0][0] = parent.xx; p[0][1] = parent.xy; p[0][2] = parent.xz;
+    p[1][0] = parent.yx; p[1][1] = parent.yy; p[1][2] = parent.yz;
+    p[2][0] = parent.zx; p[2][1] = parent.zy; p[2][2] = parent.zz;
+    w[0][0] = want.xx; w[0][1] = want.xy; w[0][2] = want.xz;
+    w[1][0] = want.yx; w[1][1] = want.yy; w[1][2] = want.yz;
+    w[2][0] = want.zx; w[2][1] = want.zy; w[2][2] = want.zz;
+    for (c = 0; c < 3; c++) {
+        len[c] = sqrtf(SQ(p[0][c]) + SQ(p[1][c]) + SQ(p[2][c]));
+        if (len[c] < 0.0001f) {
+            return;
+        }
+        for (r = 0; r < 3; r++) {
+            p[r][c] /= len[c];
+        }
+    }
+    // local = parent^T * want
+    Matrix_MtxFCopy(&local, &gIdentityMtxF);
+    for (r = 0; r < 3; r++) {
+        for (c = 0; c < 3; c++) {
+            f32 v = 0.0f;
+
+            for (k = 0; k < 3; k++) {
+                v += p[k][r] * w[k][c];
+            }
+            local.mf[c][r] = v; // (MtxF's mf is [column][row])
+        }
+    }
+    Matrix_MtxFToZYXRotS(&local, rot, 0);
+}
+
+// Every limb of his, by name, for the pose keys: [x, y, z] degrees added to the limb's own rotation (the axes are the
+// limb's own, as his animations turn it)
+static const char* sGdfPoseLimbNames[26] = {
+    NULL,         "root",       "chest",      "l_shoulder", "l_upper_arm", "l_forearm", "l_hand",
+    "r_shoulder", "r_upper_arm", "r_forearm", "r_hand",     "neck",        "head",      "jaw",
+    "face",       "hair_1",     "hair_2",     "hair_3",     "head_top",    "pelvis",    "l_thigh",
+    "l_shin",     "l_foot",     "r_thigh",    "r_shin",     "r_foot",
+};
+
+static void BossGanon_Player_PoseKeys(BossGanon* this, s32 limbIndex, Vec3s* rot) {
+    static const char* sPrefix[2] = { "pose.", "trident.pose." };
+    char key[48];
+    s32 p;
+
+    if ((limbIndex < 1) || (limbIndex > 25)) {
+        return;
+    }
+    for (p = 0; p < 2; p++) {
+        if ((p == 1) && !BossGanon_Player_TridentHeld(this)) {
+            break;
+        }
+        snprintf(key, sizeof(key), "%s%s", sPrefix[p], sGdfPoseLimbNames[limbIndex]);
+        rot->x += (s16)(GdfTuneAt(key, 0, 0.0f) * (0x8000 / 180.0f));
+        rot->y += (s16)(GdfTuneAt(key, 1, 0.0f) * (0x8000 / 180.0f));
+        rot->z += (s16)(GdfTuneAt(key, 2, 0.0f) * (0x8000 / 180.0f));
+    }
+}
 
 // From the hand matrix (captured in the limb callback) to the sword's own frame
+static void BossGanon_Player_SwordFrame(MtxF* hand, f32 gripZ) {
+    f32 scale = CVarGetFloat(CVAR_PLAY_AS_GDF("SwordSize"), GDF_SWORD_SCALE);
+
+    Matrix_Put(hand);
+    Matrix_Translate(GDF_GRIP_X, GDF_GRIP_Y, GDF_GRIP_Z, MTXMODE_APPLY);
+    Matrix_RotateX(M_PI, MTXMODE_APPLY);
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+    Matrix_Translate(0.0f, 0.0f, -gripZ, MTXMODE_APPLY);
+}
 
 static void BossGanon_Player_DrawSword(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    static Vec3f sBase = { 0.0f, 0.0f, GDF_BLADE_BASE_Z };
+    static Vec3f sTip = { 0.0f, 0.0f, GDF_BLADE_TIP_Z };
+    Gfx* swordDL;
+    Gfx* sheathDL;
+
+    if (sGdfDagger) {
+        BossGanon_Player_DrawDagger(this, play);
+        return;
+    }
+    // Bare fists: the "blade" (what hits) is whichever fist is out furthest ahead of him, from his wrist to past his
+    // knuckles
+    if (sGdfFists) {
+        static Vec3f sGrip = { GDF_GRIP_X, GDF_GRIP_Y, GDF_GRIP_Z };
+        Vec3f fist[2];
+        f32 ahead[2];
+        f32 sinY = Math_SinS(this->actor.shape.rot.y);
+        f32 cosY = Math_CosS(this->actor.shape.rot.y);
+        s32 i;
+        s32 best;
+        Vec3f base;
+        Vec3f tip;
+
+        if (!this->playerHandMtxValid || (this->actionFunc != BossGanon_Player_SwordAttack)) {
+            this->playerBladeValid = false;
+            return;
+        }
+        Matrix_Push();
+        for (i = 0; i < 2; i++) {
+            Matrix_Put((i == 0) ? &this->playerLeftHandMtx : &this->playerRightHandMtx);
+            Matrix_MultVec3f(&sGrip, &fist[i]);
+            ahead[i] = (fist[i].x - this->actor.world.pos.x) * sinY + (fist[i].z - this->actor.world.pos.z) * cosY;
+        }
+        Matrix_Pop();
+        best = ((this->playerSwordAttack == GDF_SWORD_ATK_WARLOCK) || (ahead[1] >= ahead[0])) ? 1 : 0;
+        base = fist[best];
+        tip = fist[best];
+        base.x -= sinY * 25.0f;
+        base.z -= cosY * 25.0f;
+        tip.x += sinY * 25.0f;
+        tip.z += cosY * 25.0f;
+        BossGanon_Player_SetBlade(this, &base, &tip);
+        return;
+    }
+    // Phantom Ganon: his spear is part of his model
+    if (BossGanon_Player_IsPhantom()) {
+        if (!this->playerSpearValid || (sPlayerSwordState != GDF_SWORD_DRAWN)) {
+            this->playerBladeValid = false;
+            return;
+        }
+        BossGanon_Player_SetBlade(this, &this->playerSpearBase, &this->playerSpearTip);
+        return;
+    }
+
+    if ((sPlayerSwordState == GDF_SWORD_OFF) || !this->playerHandMtxValid) {
+        this->playerBladeValid = false;
+        return;
+    }
+
+    // A trident: held at his side in his left hand while sheathed, in his right hand drawn
+    if (BossGanon_Player_HasTrident()) {
+        f32 headZ;
+        f32 tipZ;
+        Gfx* tridentDL = GanondorfTrident_GetDL(GanondorfTrident_GetSelected() - 1, &headZ, &tipZ);
+
+        if (tridentDL != NULL) {
+            Vec3f headLocal = { 0.0f, 0.0f, headZ };
+            Vec3f tipLocal = { 0.0f, 0.0f, tipZ };
+
+            OPEN_DISPS(play->state.gfxCtx);
+            Matrix_Push();
+            if (sGdfTridentState != GDF_TRIDENT_IN_HAND) {
+                // Spun flat over his head (about his hand), or flying spinning about its middle
+                f32 scale = this->actor.scale.x * CVarGetFloat(CVAR_PLAY_AS_GDF("SwordSize"), GDF_SWORD_SCALE);
+
+                if (sGdfTridentState == GDF_TRIDENT_OVERHEAD) {
+                    Matrix_Translate(this->unk_2EC[8].x, this->unk_2EC[8].y + 6.0f, this->unk_2EC[8].z, MTXMODE_NEW);
+                    Matrix_RotateY(BINANG_TO_RAD(sGdfTridentSpin), MTXMODE_APPLY);
+                    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+                    Matrix_Translate(0.0f, 0.0f, -GDF_TRIDENT_GRIP_Z, MTXMODE_APPLY);
+                } else {
+                    Matrix_Translate(sGdfTridentPos.x, sGdfTridentPos.y, sGdfTridentPos.z, MTXMODE_NEW);
+                    Matrix_RotateY(BINANG_TO_RAD(sGdfTridentSpin), MTXMODE_APPLY);
+                    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+                    Matrix_Translate(0.0f, 0.0f, -(headZ + GDF_TRIDENT_TAIL_Z) * 0.5f, MTXMODE_APPLY);
+                }
+                this->playerBladeValid = false;
+            } else if ((sPlayerSwordState == GDF_SWORD_SHEATHED) || BossGanon_Player_TridentHeld(this)) {
+                // At rest: put away, carried level and pointing ahead in his left fist (set by his body); drawn, the
+                // stance's hold in his right fist
+                static Vec3f sGrip = { GDF_GRIP_X, GDF_GRIP_Y, GDF_GRIP_Z };
+                u8 carried = sPlayerSwordState == GDF_SWORD_SHEATHED;
+                f32 scale = this->actor.scale.x * CVarGetFloat(CVAR_PLAY_AS_GDF("SwordSize"), GDF_SWORD_SCALE);
+                Vec3f grip;
+
+                if (!carried) {
+                    // Drawn, held as Volga holds his spear (the user's numbers, 2 Dec 2026): his arm back, one-handed
+                    // up toward the prongs, the shaft across his side. The same standing, walking and running. His
+                    // hand is turned to it (BossGanon_Player_TridentHand), so it's drawn from his fist
+                    if (GdfTune("trident.hand_solve", 0.0f) != 0.0f) {
+                        BossGanon_Player_SwordFrame(&this->playerRightHandMtx, GdfTune("trident.stance_grip", 900.0f));
+                    } else {
+                        // (his hand left as it is, the trident set by his body at his fist: the hand's turned by the
+                        // trident.pose.r_hand key instead, which bent his wrist when solved)
+                        Matrix_Put(&this->playerRightHandMtx);
+                        Matrix_MultVec3f(&sGrip, &grip);
+                        Matrix_Translate(grip.x, grip.y, grip.z, MTXMODE_NEW);
+                        BossGanon_Player_TridentStanceRot(this, MTXMODE_APPLY);
+                        Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+                        Matrix_Translate(0.0f, 0.0f, -GdfTune("trident.stance_grip", 900.0f), MTXMODE_APPLY);
+                    }
+                } else {
+                    // Put away: level and straight ahead in his still left fist, held at the middle of the shaft
+                    Matrix_Put(&this->playerLeftHandMtx);
+                    Matrix_MultVec3f(&sGrip, &grip);
+                    Matrix_Translate(grip.x, grip.y, grip.z, MTXMODE_NEW);
+                    Matrix_RotateY(BINANG_TO_RAD(this->actor.shape.rot.y), MTXMODE_APPLY);
+                    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+                    Matrix_Translate(0.0f, 0.0f, -GDF_TRIDENT_CARRY_GRIP_Z, MTXMODE_APPLY);
+                }
+                if (carried) {
+                    this->playerBladeValid = false;
+                } else {
+                    Vec3f base;
+                    Vec3f tip;
+
+                    Matrix_MultVec3f(&headLocal, &base);
+                    Matrix_MultVec3f(&tipLocal, &tip);
+                    BossGanon_Player_SetBlade(this, &base, &tip);
+                }
+            } else if ((this->actionFunc == BossGanon_Player_SwordAttack) &&
+                       (this->playerSwordAttack == GDF_SWORD_ATK_THRUST)) {
+                // The stab: from his fist straight out along his center line (aimed at a point ahead of his chest),
+                // not along his wrist, which turned it off to the side
+                static Vec3f sGrip = { GDF_GRIP_X, GDF_GRIP_Y, GDF_GRIP_Z };
+                f32 scale = this->actor.scale.x * CVarGetFloat(CVAR_PLAY_AS_GDF("SwordSize"), GDF_SWORD_SCALE);
+                Vec3f grip;
+                Vec3f aim;
+                Vec3f base;
+                Vec3f tip;
+                f32 dx;
+                f32 dy;
+                f32 dz;
+
+                Matrix_Put(&this->playerRightHandMtx);
+                Matrix_MultVec3f(&sGrip, &grip);
+                aim.x = this->actor.world.pos.x + Math_SinS(this->actor.shape.rot.y) * 220.0f;
+                aim.y = grip.y - 10.0f;
+                aim.z = this->actor.world.pos.z + Math_CosS(this->actor.shape.rot.y) * 220.0f;
+                dx = aim.x - grip.x;
+                dy = aim.y - grip.y;
+                dz = aim.z - grip.z;
+                Matrix_Translate(grip.x, grip.y, grip.z, MTXMODE_NEW);
+                Matrix_RotateY(Math_Atan2F(dz, dx), MTXMODE_APPLY);
+                Matrix_RotateX(-Math_Atan2F(sqrtf(SQ(dx) + SQ(dz)), dy), MTXMODE_APPLY);
+                Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+                Matrix_Translate(0.0f, 0.0f, -GDF_TRIDENT_ATTACK_GRIP_Z, MTXMODE_APPLY);
+                Matrix_MultVec3f(&headLocal, &base);
+                Matrix_MultVec3f(&tipLocal, &tip);
+                BossGanon_Player_SetBlade(this, &base, &tip);
+            } else {
+                Vec3f base;
+                Vec3f tip;
+
+                // Attacking: held further down the shaft, so the butt end doesn't swing through his body
+                BossGanon_Player_SwordFrame(&this->playerRightHandMtx, GDF_TRIDENT_ATTACK_GRIP_Z);
+                Matrix_MultVec3f(&headLocal, &base);
+                Matrix_MultVec3f(&tipLocal, &tip);
+                BossGanon_Player_SetBlade(this, &base, &tip);
+            }
+            gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            gSPDisplayList(POLY_OPA_DISP++, tridentDL);
+            Matrix_Pop();
+            CLOSE_DISPS(play->state.gfxCtx);
+            return;
+        }
+    }
+    swordDL = GanondorfSword_GetSwordDL();
+    sheathDL = GanondorfSword_GetSheathDL();
+    if (swordDL == NULL) {
+        return;
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Matrix_Push();
+
+    // Sheath in his left hand, with the sword in it when it's sheathed
+    BossGanon_Player_SwordFrame(&this->playerLeftHandMtx, GDF_SHEATH_GRIP_Z);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    if (sheathDL != NULL) {
+        gSPDisplayList(POLY_OPA_DISP++, sheathDL);
+    }
+    if (sPlayerSwordState == GDF_SWORD_SHEATHED) {
+        gSPDisplayList(POLY_OPA_DISP++, swordDL);
+        this->playerBladeValid = false;
+    } else {
+        // Drawn, in his right hand
+        Vec3f base;
+        Vec3f tip;
+
+        BossGanon_Player_SwordFrame(&this->playerRightHandMtx, GDF_SWORD_GRIP_Z);
+        gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPDisplayList(POLY_OPA_DISP++, swordDL);
+
+        Matrix_MultVec3f(&sBase, &base);
+        Matrix_MultVec3f(&sTip, &tip);
+        BossGanon_Player_SetBlade(this, &base, &tip);
+    }
+
+    Matrix_Pop();
+
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
 // The blade's hitbox: the area it swept since the last frame
 static void BossGanon_Player_UpdateSwordHit(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    const GdfSwordAttack* atk = &sGdfSwordAttacks[this->playerSwordAttack];
+
+    if ((this->actionFunc != BossGanon_Player_SwordAttack) || !this->playerBladeValid || this->playerHidden) {
+        return;
+    }
+    if ((this->playerSwordTimer < atk->activeStart) || (this->playerSwordTimer > atk->activeEnd)) {
+        return;
+    }
+    Collider_SetQuadVertices(&this->playerSwordQuad, &this->playerBladeTipPrev, &this->playerBladeTip,
+                             &this->playerBladeBasePrev, &this->playerBladeBase);
+    BossGanon_Player_NoteSegment(&this->playerBladeBase, &this->playerBladeTip, 12.0f);
+    BossGanon_Player_NoteSegment(&this->playerBladeBasePrev, &this->playerBladeTipPrev, 12.0f);
+    CollisionCheck_SetAT(play, &play->colChkCtx, &this->playerSwordQuad.base);
+
+    // He's far taller than most enemies, so the blade alone passes over small ones. While a slash is active, the
+    // space in front of him from the floor up to the blade hits too, as far out as the blade reaches.
+    if ((this->playerSwordAttack != GDF_SWORD_ATK_SLAM) && (this->playerSwordAttack != GDF_SWORD_ATK_COMBO3) &&
+        (this->playerSwordAttack != GDF_SWORD_ATK_WAVE)) {
+        f32 dx = this->playerBladeTip.x - this->actor.world.pos.x;
+        f32 dz = this->playerBladeTip.z - this->actor.world.pos.z;
+        f32 reach = sqrtf(SQ(dx) + SQ(dz));
+        f32 sinY = Math_SinS(this->actor.shape.rot.y);
+        f32 cosY = Math_CosS(this->actor.shape.rot.y);
+        f32 top = MAX(this->playerBladeTip.y, this->playerBladeBase.y) - this->playerFloorY;
+
+        reach = CLAMP(reach, 60.0f, 220.0f);
+        this->collider.dim.radius = (s16)(reach * 0.55f);
+        this->collider.dim.height = (s16)CLAMP(top + 10.0f, 50.0f, 160.0f);
+        this->collider.dim.yShift = 0;
+        this->collider.dim.pos.x = (s16)(this->actor.world.pos.x + sinY * reach * 0.5f);
+        this->collider.dim.pos.y = (s16)(this->playerFloorY - 5.0f);
+        this->collider.dim.pos.z = (s16)(this->actor.world.pos.z + cosY * reach * 0.5f);
+        BossGanon_Player_SetAT(this, play);
+    }
 }
 
 void BossGanon_Player_Init(BossGanon* this, PlayState* play) {
@@ -5743,6 +9908,7 @@ static u8 sGdfPgSpearForced = false;
 void BossGanon_Player_SetupFloat(BossGanon* this, PlayState* play) {
     if (sPlayerSwordState == GDF_SWORD_OFF) {
         sGdfDagger = false;
+        sGdfFists = false;
     }
     if (BossGanon_Player_IsPhantom()) {
         sPlayerSwordState = GDF_SWORD_DRAWN;
@@ -5853,7 +10019,7 @@ void BossGanon_Player_ChargeLightBall(BossGanon* this, PlayState* play) {
     if (this->timers[0] == GDF_LIGHT_BALL_CHARGE - 4) {
         this->unk_26C = 10;
         this->unk_270 = Rand_ZeroFloat(M_PI);
-        Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_SPARK));
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
     }
 
     if (this->timers[0] < 10) {
@@ -5905,8 +10071,8 @@ void BossGanon_Player_Throw(BossGanon* this, PlayState* play) {
 
     if (Animation_OnFrame(&this->skelAnime, 11.0f)) {
         this->unk_25C = 1;
-        Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_THROW));
-        Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_THROW_MASIC));
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW);
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW_MASIC);
         BossGanon_Player_AimRot(&this->unk_260, &this->playerAimPos, &rotX, &rotY);
         Actor_SpawnAsChild(&play->actorCtx, &this->actor, play, ACTOR_PLAYER_GDF, this->unk_260.x, this->unk_260.y,
                            this->unk_260.z, rotX, rotY, 0, GDF_PARAMS_PLAYER_LIGHT_BALL);
@@ -5970,7 +10136,7 @@ void BossGanon_Player_ChargeBigMagic(BossGanon* this, PlayState* play) {
             break;
 
         case 2:
-            Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_CHARGE_MASIC - SFX_FLAG));
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_CHARGE_MASIC - SFX_FLAG);
             this->unk_278.x = this->unk_2EC[0].x;
             this->unk_278.y = this->unk_2EC[0].y + 50.0f + 30.0f;
             this->unk_278.z = this->unk_2EC[0].z;
@@ -5989,7 +10155,7 @@ void BossGanon_Player_ChargeBigMagic(BossGanon* this, PlayState* play) {
                 this->unk_1C2 = 3;
                 this->timers[0] = 6;
                 this->timers[1] = 15;
-                Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_DARKWAVE));
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DARKWAVE);
                 break;
             }
 
@@ -6071,8 +10237,8 @@ void BossGanon_Player_ChargeBigMagic(BossGanon* this, PlayState* play) {
                                        GDF_PARAMS_PLAYER_BIG_MAGIC + i);
                 }
 
-                Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_BIGMASIC));
-                Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_THROW_BIG));
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_BIGMASIC);
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW_BIG);
             }
 
             if (Animation_OnFrame(&this->skelAnime, 3.0f)) {
@@ -6110,6 +10276,10 @@ void BossGanon_Player_SetupPound(BossGanon* this, PlayState* play) {
 }
 
 // Vanilla BossGanon_PoundFloor, relative to the floor under Link
+// His ground pound's last impact (Bg_Ganon_Otyuka: the tower's floor tiles round it fall; the Hero: blown back)
+Vec3f gGdfPoundPos = { 0.0f, 0.0f, 0.0f };
+u32 gGdfPoundFrame = 0xFFFF0000;
+
 void BossGanon_Player_Pound(BossGanon* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
     f32 floorY = this->playerFloorY;
@@ -6135,7 +10305,7 @@ void BossGanon_Player_Pound(BossGanon* this, PlayState* play) {
     switch (this->unk_1C2) {
         case 0:
             if (this->timers[0] == 5) {
-                Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_HIT_GND));
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_HIT_GND);
             }
 
             if (this->timers[0] < 14) {
@@ -6172,7 +10342,11 @@ void BossGanon_Player_Pound(BossGanon* this, PlayState* play) {
                 this->timers[0] = 10;
                 Actor_RequestQuakeAndRumble(&this->actor, play, 0xA, 0x14);
                 this->unk_19C = 35;
-                Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_HIT_GND_IMP));
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_HIT_GND_IMP);
+                // (where and when it struck: the tower's floor gives way round it, the Hero is blown back)
+                gGdfPoundPos = this->actor.world.pos;
+                gGdfPoundPos.y = floorY;
+                gGdfPoundFrame = play->gameplayFrames;
                 this->handLightBallScale = 0.0f;
                 sp60 = this->unk_260;
                 sp60.y = floorY;
@@ -6250,15 +10424,85 @@ void BossGanon_Player_Pound(BossGanon* this, PlayState* play) {
 
 // The cape swats the real Ganondorf's light balls and Big Magic back at him (the tennis from his fight)
 static void BossGanon_Player_DeflectMagic(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    Player* player = GET_PLAYER(play);
+    Vec3f linkCenter = player->actor.world.pos;
+    Actor* actor;
+    s16 i;
+
+    linkCenter.y += 40.0f;
+
+    for (actor = play->actorCtx.actorLists[ACTORCAT_BOSS].first; actor != NULL; actor = actor->next) {
+        BossGanon* ball = (BossGanon*)actor;
+        BossGanon* dorf = (BossGanon*)actor->parent;
+        f32 dist;
+        u8 deflected = false;
+
+        if ((actor->id != ACTOR_BOSS_GANON) || (actor->update == NULL) || (dorf == NULL) || (dorf == this) ||
+            (dorf->actor.id != ACTOR_BOSS_GANON) || GDF_IS_PLAYER(dorf)) {
+            continue;
+        }
+
+        dist = Math_Vec3f_DistXYZ(&actor->world.pos, &linkCenter);
+        if (dist > 90.0f) {
+            dist = Math_Vec3f_DistXYZ(&actor->world.pos, &this->unk_1FC);
+        }
+        if (dist > 90.0f) {
+            continue;
+        }
+
+        if ((actor->params >= 0x64) && (actor->params < 0xC8) && (ball->unk_1A8 == 0) && (ball->unk_1C2 == 0)) {
+            // Light ball: the same as a sword volley in BossGanon_LightBall_Update
+            f32 dx = dorf->unk_1FC.x - actor->world.pos.x;
+            f32 dy = dorf->unk_1FC.y - actor->world.pos.y;
+            f32 dz = dorf->unk_1FC.z - actor->world.pos.z;
+
+            actor->world.rot.y = Math_Atan2S(dz, dx);
+            actor->world.rot.x = Math_Atan2S(sqrtf(SQ(dx) + SQ(dz)), dy);
+            ball->unk_1A4++;
+            ball->timers[1] = 2;
+
+            if (((dorf->actor.xyzDistToPlayerSq > 62500.0f) && (ball->unk_1A4 < 3)) || (Rand_ZeroOne() < 0.7f)) {
+                ball->unk_1C2 = 1;
+            } else {
+                ball->unk_1C2 = 3;
+            }
+            deflected = true;
+        } else if ((actor->params >= 0x104) && (actor->params < 0x109) && (ball->unk_1C2 == 11)) {
+            // Big Magic: sent straight back at him, like a spin attack does
+            ball->unk_1C2 = 12;
+            actor->speed = -30.0f;
+            Actor_UpdateVelocityXYZ(actor);
+            Actor_UpdatePos(actor);
+            ball->unk_1F0 = dorf->unk_1FC;
+            deflected = true;
+        }
+
+        if (deflected) {
+            Vec3f vel;
+
+            Audio_PlayActorSound2(actor, NA_SE_IT_SWORD_REFLECT_MG);
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_AT_RETURN); // "Hah!"
+            sCape->attachLeftArmTimer = 10.0f;
+
+            for (i = 0; i < 30; i++) {
+                vel.x = Rand_CenteredFloat(25.0f);
+                vel.y = Rand_CenteredFloat(25.0f);
+                vel.z = Rand_CenteredFloat(25.0f);
+                BossGanonEff_SpawnLightRay(play, &actor->world.pos, &vel, &sZeroVec, Rand_ZeroFloat(100.0f) + 300.0f,
+                                           10.0f, 0x1E);
+            }
+        }
+    }
 }
 
 // The cape is up (the start of the block, before it's released)
+s32 BossGanon_Player_IsCapeUp(Actor* thisx) {
+    BossGanon* this = (BossGanon*)thisx;
 
-// While the cape is up it works as Link's shield, for everything that checks for one: a large hard shield
-// hitbox in front of Ganondorf (projectiles and attacks bounce off it) and the shield's position and angle
-// (where reflected nuts, rocks, Twinrova's magic and mirror light go). Called right after Link's update, because
-// Link's own update resets his shield collider.
+    return (thisx != NULL) && GDF_IS_PLAYER(this) && !this->playerHidden &&
+           (((this->actionFunc == BossGanon_Player_Block) && (this->unk_1C2 == 0)) ||
+            BossGanon_Player_IsSwordGuarding(this));
+}
 
 // R's cape guard: up at least 6 frames (10 until 8 Nov), and 4 frames into lowering it R raises it again (or B
 // throws, ...) instead of waiting out the whole 20 frame release
@@ -6275,6 +10519,7 @@ void BossGanon_Player_SetupBlock(BossGanon* this, PlayState* play) {
     this->unk_1C2 = 0;
     sCape->attachLeftArmTimer = this->timers[0] = GDF_BLOCK_MIN_FRAMES;
     Audio_PlayActorSound2(&this->actor, NA_SE_EV_GANON_MANTLE);
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW); // "Huh"
     this->handLightBallScale = 0.0f;
     this->playerShieldPitch = 0;
 
@@ -6316,7 +10561,7 @@ void BossGanon_Player_Block(BossGanon* this, PlayState* play) {
             sCape->attachLeftArmTimer = 10.0f;
 
             if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
-                BossGanon_Player_SetupPound(this, play);
+                BossGanon_Player_SetupStompOrPound(this, play);
                 return;
             }
         }
@@ -6328,11 +10573,16 @@ void BossGanon_Player_Block(BossGanon* this, PlayState* play) {
             SkelAnime_Update(&this->skelAnime);
             sCape->attachShouldersTimer = 15.0f;
             Audio_PlayActorSound2(&this->actor, NA_SE_EV_GANON_MANTLE);
-            Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_AT_RETURN)); // "Hah!"
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_AT_RETURN); // "Hah!"
         }
     } else {
         sCape->sideSwayMagnitude = -13.0f;
 
+        // ...and his low, murmured snicker after the "Hah!" (the "Ganondorf Chuckles" sample: despite its name, this
+        // sound is his, used in his fight)
+        if (Animation_OnFrame(&this->skelAnime, 6.0f)) {
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_FANTOM_ST_LAUGH);
+        }
         if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
             BossGanon_Player_SetupFloat(this, play);
         } else if (this->skelAnime.curFrame >= GDF_BLOCK_RELEASE_CANCEL_FRAME) {
@@ -6374,7 +10624,7 @@ void BossGanon_Player_SetupHurt(BossGanon* this, PlayState* play) {
     this->unk_2E8 = 0;
     this->unk_508 = 3.0f;
 
-    Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_DAMAGE1));
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DAMAGE1);
 }
 
 void BossGanon_Player_Hurt(BossGanon* this, PlayState* play) {
@@ -6396,30 +10646,129 @@ static s16 sGdfKneelStill = 0; // frames Link has stood still (counted in his up
 #define GDF_KNEEL_STILL_FRAMES 10
 
 // Boss rooms: their cutscenes (the boss's entrance, its defeat, the blue warp) are framed for whoever is fighting, not
-// for a child at a conversation, so he stays on his feet
+// for a child at a conversation, so he stays on his feet (Play as Ganondorf (2S2H): Termina's boss rooms)
+static s32 BossGanon_Player_InBossRoom(PlayState* play) {
+    switch (play->sceneId) {
+        case SCENE_MITURIN_BS: // Odolwa
+        case SCENE_HAKUGIN_BS: // Goht
+        case SCENE_SEA_BS:     // Gyorg
+        case SCENE_INISIE_BS:  // Twinmold
+        case SCENE_LAST_BS:    // Majora
+            return true;
+        default:
+            return false;
+    }
+}
 
 // The villain Link's Light Arrow in the drawbridge escape (z_en_viewer.c): struck, he drops to his knees for a while
 static s16 sGdfCsStagger = 0;
 
 static s32 BossGanon_Player_ShouldKneel(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-    return 0;
+    Player* player = GET_PLAYER(play);
+
+    if ((sGdfCsStagger > 0) && !this->playerHidden && this->playerGrounded) {
+        return true;
+    }
+
+    if (BossGanon_Player_InBossRoom(play) || !CVarGetInteger(CVAR_ENHANCEMENT("PlayAsGanondorf.CutsceneKneel"), 0)) {
+        return false; // (off by default: the cutscene camera rises to his height instead, PlayAsGanondorf.cpp)
+    }
+
+    // Only for a scripted cutscene, with Link standing still (half a second) and no change of area under way. Not for
+    // conversations (he looked odd on one knee before the Deku Tree), and not for the game holding Link "in a cutscene"
+    // to walk him in and out through entrances and exits (he dropped to one knee at every doorway).
+    return LINK_IS_CHILD && this->playerGrounded && !this->playerHidden && !sGdfRoaming && !gGdfIntroCs.active &&
+           !BossGanon_Player_ShouldBrood(play) && (sGdfCsPoseCur == GDF_CSPOSE_NONE) && (player->doorActor == NULL) &&
+           !(player->stateFlags1 & (PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_ON_HORSE |
+                                    PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_DEAD)) &&
+           (play->csCtx.state != CS_STATE_IDLE) &&
+           (play->transitionTrigger == TRANS_TRIGGER_OFF) && (play->transitionMode == TRANS_MODE_OFF) &&
+           (sGdfKneelStill >= GDF_KNEEL_STILL_FRAMES);
 }
 
 // His head turned by (yaw, pitch) degrees in his body's frame (as the cutscene poses turn it)
+static void BossGanon_Player_TurnHead(BossGanon* this, f32 yaw, f32 pitch) {
+    Vec3s* joints = this->skelAnime.jointTable;
+    GdfMat3 rootRot;
+    GdfMat3 body;
+    GdfMat3 neck;
+    GdfMat3 rot;
+    GdfMat3 rotY;
+    GdfMat3 rotX;
+    GdfMat3 tmp;
+
+    BossGanon_Pg_FromRot(&joints[1 + 0], rootRot);
+    BossGanon_Pg_FromRot(&joints[1 + 1], tmp);
+    BossGanon_Pg_Mul(rootRot, tmp, body, false);
+    BossGanon_Pg_FromRot(&joints[1 + 10], tmp);
+    BossGanon_Pg_Mul(body, tmp, neck, false);
+    BossGanon_Pg_RotY(yaw, rotY);
+    BossGanon_Pg_RotX(pitch, rotX);
+    BossGanon_Pg_Mul(rotY, rotX, rot, false);
+    BossGanon_Pg_Mul(rot, neck, tmp, false);
+    BossGanon_Pg_Mul(body, tmp, neck, true);
+    BossGanon_Pg_ToRot(neck, &joints[1 + 10]);
+}
 
 void BossGanon_Player_CsKneel(BossGanon* this, PlayState* play);
 
 static void BossGanon_Player_SetupCsKneel(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME1);
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfVulnerableAnim, -8.0f);
+    this->actionFunc = BossGanon_Player_CsKneel;
+    this->playerWalkWeight = 0.0f;
+    this->playerSprintWeight = 0.0f;
+    this->handLightBallScale = 0.0f;
+    sGdfKneelYaw = sGdfKneelPitch = 0.0f;
 }
 
 void BossGanon_Player_CsKneel(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    Player* player = GET_PLAYER(play);
+    Actor* talker = player->talkActor;
+    f32 wantYaw = 0.0f;
+    f32 wantPitch = 0.0f;
+
+    SkelAnime_Update(&this->skelAnime);
+    sCape->backPush = -1.0f;
+    sCape->backSwayMagnitude = 0.2f;
+    sCape->sideSwayMagnitude = -0.5f;
+    sCape->minDist = 0.0f;
+    if (!BossGanon_Player_ShouldKneel(this, play)) {
+        BossGanon_Player_SetupFloat(this, play); // over: he stands
+        return;
+    }
+    // Whoever is talking (or whoever Link is looking at): his head turns to them, eyes up from down on one knee
+    if ((talker == NULL) || (talker->update == NULL)) {
+        talker = player->focusActor;
+    }
+    if ((talker != NULL) && (talker->update != NULL) && (talker != &this->actor)) {
+        Vec3f head = this->actor.world.pos;
+        f32 dx = talker->focus.pos.x - head.x;
+        f32 dz = talker->focus.pos.z - head.z;
+        s16 dyaw;
+
+        head.y += 95.0f;
+        dyaw = Math_Atan2S(dz, dx) - this->actor.shape.rot.y;
+        wantYaw = CLAMP(dyaw * (360.0f / 65536.0f), -70.0f, 70.0f);
+        wantPitch = CLAMP(-Math_Atan2F(talker->focus.pos.y - head.y, sqrtf(SQ(dx) + SQ(dz))) * (180.0f / M_PI),
+                          -40.0f, 30.0f);
+    }
+    Math_ApproachF(&sGdfKneelYaw, wantYaw, 0.1f, 3.0f);
+    Math_ApproachF(&sGdfKneelPitch, wantPitch, 0.1f, 3.0f);
+    if ((fabsf(sGdfKneelYaw) > 0.1f) || (fabsf(sGdfKneelPitch) > 0.1f)) {
+        BossGanon_Player_TurnHead(this, sGdfKneelYaw, sGdfKneelPitch);
+    }
 }
 
 void BossGanon_Player_SetupDowned(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME1);
+    BossGanon_Player_CancelMagic(this);
+    this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfLightArrowHitAnim);
+    Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfLightArrowHitAnim, 0.0f);
+    this->actionFunc = BossGanon_Player_Downed;
+    this->unk_1C2 = 0;
+    this->actor.velocity.y = 0.0f;
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DAMAGE2);
 }
 
 static s32 BossGanon_Player_IsLinkDead(PlayState* play) {
@@ -6430,7 +10779,306 @@ static s32 BossGanon_Player_IsLinkDead(PlayState* play) {
 
 // Falls to the floor when Link dies, gets back up if a fairy revives him
 void BossGanon_Player_Downed(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    Player* player = GET_PLAYER(play);
+    f32 floorY = this->playerFloorY;
+
+    SkelAnime_Update(&this->skelAnime);
+    sCape->minDist = 0.0f;
+
+    switch (this->unk_1C2) {
+        case 0:
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                this->unk_1C2 = 1;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfDownedAnim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfDownedAnim, 0.0f);
+            }
+            break;
+
+        case 1:
+            this->actor.velocity.y -= 0.5f;
+            this->actor.world.pos.y += this->actor.velocity.y;
+
+            if (this->actor.world.pos.y < (floorY + 40.0f)) {
+                this->actor.world.pos.y = floorY + 40.0f;
+                this->actor.velocity.y = 0.0f;
+                this->unk_1C2 = 2;
+                this->unk_19F = 1;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfLandAnim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfLandAnim, 0.0f);
+            }
+            break;
+
+        case 2:
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                this->unk_1C2 = 3;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfVulnerableAnim);
+                Animation_MorphToLoop(&this->skelAnime, &gGanondorfVulnerableAnim, 0.0f);
+            }
+            break;
+
+        case 3:
+            this->actor.world.pos.y = floorY + 40.0f;
+
+            if (!BossGanon_Player_IsLinkDead(play)) {
+                this->unk_1C2 = 4;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfGetUp3Anim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfGetUp3Anim, 0.0f);
+                SkelAnime_Update(&this->skelAnime);
+                sCape->attachShouldersTimer = 18.0f;
+                Audio_PlayActorSound2(&this->actor, NA_SE_EV_GANON_MANTLE);
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_RESTORE);
+            }
+            break;
+
+        case 4:
+            sCape->minDist = 20.0f;
+            Math_ApproachF(&this->actor.world.pos.y,
+                           player->actor.world.pos.y + BossGanon_Player_GetHeightAboveLink(this), 0.1f, 10.0f);
+
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                BossGanon_Player_SetupFloat(this, play);
+            }
+            break;
+    }
+}
+static s16 sGdfLightStunT = 0;     // frames he stays down (from the Hero: BossGanon_Player_StartLightStun)
+static u8 sGdfLightStunNew = false; // just struck: start it
+void BossGanon_Player_LightStun(BossGanon* this, PlayState* play);
+
+// Struck out of the air by the Legendary Hero's flight: the same, but he tumbles down fast, and gets up on his feet
+// (no rising back into the air: levitating again is the player's to choose, once he's up)
+static u8 sGdfTumble = false;
+
+// ---- Struck by his own light (a rally lost, his Big Magic returned) ----
+// As the game's Ganondorf: shocked where he hangs in the air, open to the Hero's Light Arrow for a moment; if none
+// comes he shakes it off (BossGanon_HitByLightBall, his way)
+static s16 sGdfBallShockT = 0;
+static u8 sGdfBallShockNew = false;
+void BossGanon_Player_BallShock(BossGanon* this, PlayState* play);
+
+static void BossGanon_Player_SetupBallShock(BossGanon* this, PlayState* play) {
+    s16 i;
+
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME1);
+    BossGanon_Player_CancelMagic(this);
+    this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfBigMagicHitAnim);
+    Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfBigMagicHitAnim, 0.0f);
+    sCape->attachRightArmTimer = sCape->attachLeftArmTimer = 0;
+    for (i = 1; i < 15; i++) {
+        this->unk_4E4[i] = D_808E4C58[i];
+    }
+    this->unk_2E6 = 80;
+    this->unk_2E8 = 0;
+    this->unk_1A6 = 15;
+    this->unk_508 = 6.0f;
+    this->unk_1C2 = 0;
+    this->actionFunc = BossGanon_Player_BallShock;
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DAMAGE1);
+}
+
+void BossGanon_Player_BallShock(BossGanon* this, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+    s16 i;
+
+    SkelAnime_Update(&this->skelAnime);
+    player->linearVelocity = 0.0f; // (held where he hangs)
+    if (sGdfBallShockT > 0) {
+        sGdfBallShockT--;
+    }
+    if (this->unk_1C2 == 0) {
+        BossGanonEff_SpawnShock(play, 1500.0f, GDF_SHOCK_DORF_YELLOW);
+        if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+            this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfLightArrowWaitAnim);
+            Animation_MorphToLoop(&this->skelAnime, &gGanondorfLightArrowWaitAnim, 0.0f);
+            this->unk_1C2 = 1;
+        }
+    } else if (this->unk_1C2 == 1) {
+        BossGanonEff_SpawnShock(play, 1000.0f, GDF_SHOCK_DORF_YELLOW);
+        if (sGdfBallShockT <= 0) {
+            this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfGetUp3Anim);
+            Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfGetUp3Anim, 0.0f);
+            this->unk_1C2 = 2;
+            SkelAnime_Update(&this->skelAnime);
+            sCape->attachShouldersTimer = 18.0f;
+            Audio_PlayActorSound2(&this->actor, NA_SE_EV_GANON_MANTLE);
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_RESTORE);
+        }
+    } else {
+        if (Animation_OnFrame(&this->skelAnime, 7.0f)) {
+            for (i = 0; i < 100; i++) {
+                Vec3f vel = { Rand_CenteredFloat(25.0f), Rand_CenteredFloat(25.0f), Rand_CenteredFloat(25.0f) };
+
+                BossGanonEff_SpawnSparkle(play, &this->unk_1FC, &vel, &sZeroVec, Rand_ZeroFloat(200.0f) + 500.0f,
+                                          0x14);
+            }
+            Audio_PlayActorSound2(&this->actor, NA_SE_PL_WALK_WATER2);
+        }
+        if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+            this->unk_508 = 0.0f;
+            BossGanon_Player_SetupFloat(this, play);
+        }
+    }
+    // (a slow bob where he hangs)
+    this->actor.world.pos.y += Math_SinS(this->unk_1A2 * 1500) * 2.0f;
+}
+
+static void BossGanon_Player_SetupLightStun(BossGanon* this, PlayState* play) {
+    s16 i;
+
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME1);
+    BossGanon_Player_CancelMagic(this);
+    this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfLightArrowHitAnim);
+    Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfLightArrowHitAnim, 0.0f);
+    sCape->attachRightArmTimer = sCape->attachLeftArmTimer = 0;
+    this->actionFunc = BossGanon_Player_LightStun;
+    this->actor.velocity.x = this->actor.velocity.y = this->actor.velocity.z = 0.0f;
+    this->unk_1C2 = 0;
+    this->unk_1A4 = 0; // (the glow's own timeline)
+    sCape->backPush = -4.0f;
+    sCape->backSwayMagnitude = 0.75f;
+    sCape->sideSwayMagnitude = -3.0f;
+    sCape->minDist = 20.0f;
+    // The arrow's light, in rays that swirl in and gather in his chest (the first to reach him bursts)
+    for (i = 0; i < (s16)GdfTune("hero.light_rays", 10.0f); i++) {
+        Actor_SpawnAsChild(&play->actorCtx, &this->actor, play, ACTOR_BOSS_GANON, this->unk_1FC.x, this->unk_1FC.y,
+                           this->unk_1FC.z, Rand_CenteredFloat(0x8000),
+                           (s16)Rand_CenteredFloat(0x8000) + this->actor.shape.rot.y + 0x8000, 0, 0xC8 + i);
+    }
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DAMAGE2);
+}
+
+void BossGanon_Player_LightStun(BossGanon* this, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+    f32 floorY = this->playerFloorY;
+    s16 i;
+
+    SkelAnime_Update(&this->skelAnime);
+    // (held where he was struck)
+    player->linearVelocity = 0.0f;
+    if (sGdfLightStunT > 0) {
+        sGdfLightStunT--;
+    }
+    // The light on him: a glow that swells, flickers out, and comes back to crackle over him while he's down
+    if (this->unk_1A4 < 0x28) {
+        Math_ApproachF(&this->unk_508, 4.0f, 0.1f, 0.1f);
+    } else if (this->unk_1A4 < 0x37) {
+        Math_ApproachF(&this->unk_508, 0.0f, 1.0f, 0.5f);
+    } else {
+        Math_ApproachF(&this->unk_508, 5.0f, 0.1f, 0.15f);
+        this->shockGlow = true;
+    }
+    if ((this->unk_1C2 <= 4) && ((this->unk_1A2 % (s16)GdfTune("hero.light_shock_every", 12.0f)) == 0)) {
+        BossGanonEff_SpawnShock(play, 1000.0f, GDF_SHOCK_DORF_YELLOW);
+        for (i = 1; i < 15; i++) {
+            this->unk_4E4[i] = MAX(this->unk_4E4[i], 20);
+        }
+        this->unk_2E6 = MAX(this->unk_2E6, 20);
+    }
+    // Struck by the sword while he's down: he takes it where he is (no getting up to stagger)
+    if ((player->invincibilityTimer > 0) && (this->playerPrevInvincibilityTimer <= 0)) {
+        this->unk_1A6 = 15;
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DAMAGE1);
+    }
+
+    switch (this->unk_1C2) {
+        case 0: // the arrow's light hits him, in the air
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                this->unk_1C2 = 1;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfLightEnergyHitAnim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfLightEnergyHitAnim, 0.0f);
+            }
+            break;
+        case 1: // shaken by it
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                this->unk_1C2 = 2;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfDownedAnim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfDownedAnim, 0.0f);
+            }
+            break;
+        case 2: // sinking slowly to the floor (tumbling down, struck out of the air by his flight)
+            sCape->minDist = 0.0f;
+            this->actor.velocity.y -= sGdfTumble ? GdfTune("hero.tumble_fall", 1.6f) : GdfTune("hero.light_fall", 0.3f);
+            this->actor.world.pos.y += this->actor.velocity.y;
+            if (this->actor.world.pos.y < (floorY + 40.0f)) {
+                this->actor.world.pos.y = floorY + 40.0f;
+                this->actor.velocity.y = 0.0f;
+                this->unk_1C2 = 3;
+                this->unk_19F = 1; // (dust as he lands)
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfLandAnim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfLandAnim, 0.0f);
+            }
+            break;
+        case 3: // landed
+            this->actor.world.pos.y = floorY + 40.0f;
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                this->unk_1C2 = 4;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfVulnerableAnim);
+                Animation_MorphToLoop(&this->skelAnime, &gGanondorfVulnerableAnim, 0.0f);
+            }
+            break;
+        case 4: // down, panting
+            this->actor.world.pos.y = floorY + 40.0f;
+            if (Animation_OnFrame(&this->skelAnime, 5.0f)) {
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DOWN);
+            }
+            if (sGdfLightStunT <= 0) {
+                this->unk_1C2 = 5;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfGetUp1Anim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfGetUp1Anim, 0.0f);
+            }
+            break;
+        case 5: // the light shaken off as he rises
+            this->actor.world.pos.y = floorY + 40.0f;
+            BossGanonEff_SpawnShock(play, 1000.0f, GDF_SHOCK_DORF_YELLOW);
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1]) && sGdfTumble) {
+                // (up on his feet, and his again)
+                sGdfTumble = false;
+                sCape->minDist = 20.0f;
+                this->unk_508 = 0.0f;
+                BossGanon_Player_SetupFloat(this, play);
+                break;
+            }
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                this->unk_1C2 = 6;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfGetUp2Anim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfGetUp2Anim, 0.0f);
+                sCape->minDist = 20.0f;
+                this->unk_19F = 1;
+            }
+            break;
+        case 6: // rising back into the air, as the game's Ganondorf does
+            Math_ApproachF(&this->actor.world.pos.y, floorY + GdfTune("hero.light_rise_height", 160.0f), 0.1f, 1000.0f);
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                this->unk_1C2 = 7;
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfGetUp3Anim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfGetUp3Anim, 0.0f);
+                SkelAnime_Update(&this->skelAnime);
+                sCape->attachShouldersTimer = 18.0f;
+                Audio_PlayActorSound2(&this->actor, NA_SE_EV_GANON_MANTLE);
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW); // "Hah!"
+                // (Link up with him: he goes on levitating from here)
+                PlayAsGanondorf_StartLevitating();
+            }
+            break;
+        default: // his cape thrown back, the last of the light flung off him in sparks
+            Math_ApproachF(&this->actor.world.pos.y,
+                           player->actor.world.pos.y + BossGanon_Player_GetHeightAboveLink(this), 0.05f, 30.0f);
+            if (Animation_OnFrame(&this->skelAnime, 7.0f)) {
+                for (i = 0; i < 100; i++) {
+                    Vec3f vel = { Rand_CenteredFloat(25.0f), Rand_CenteredFloat(25.0f), Rand_CenteredFloat(25.0f) };
+
+                    BossGanonEff_SpawnSparkle(play, &this->unk_1FC, &vel, &sZeroVec, Rand_ZeroFloat(200.0f) + 500.0f,
+                                              0x14);
+                }
+                Audio_PlayActorSound2(&this->actor, NA_SE_PL_WALK_WATER2);
+            }
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                this->unk_508 = 0.0f;
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_LAUGH); // (a chuckle)
+                BossGanon_Player_SetupFloat(this, play);
+            }
+            break;
+    }
 }
 
 static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
@@ -6462,12 +11110,28 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
     this->actor.yawTowardsPlayer = this->playerAimYaw;
 
     sCape->gravity = -3.0f;
+    sGdfTridentStance = BossGanon_Player_HasTrident() && (sPlayerSwordState == GDF_SWORD_DRAWN);
+    // The wind in his cape: always with the trident drawn; in the dark aura stance and his normal stance (nothing
+    // drawn) as the cape_wind keys say
+    // (not while he guards with his cape in the trident stance: it wraps round in front of him then)
+    sGdfTridentGuard = sGdfTridentStance && (this->actionFunc == BossGanon_Player_SwordIdle) && this->playerSwordGuard &&
+                       (GdfTune("trident.cape_guard", 1.0f) != 0.0f);
+    sGdfCapeWindOn = (sGdfTridentStance && !sGdfTridentGuard) ||
+                     (sPlayerDarkAuraMode && (GdfTune("cape_wind.dark_aura", 1.0f) != 0.0f)) ||
+                     (!sPlayerDarkAuraMode && (sPlayerSwordState == GDF_SWORD_OFF) &&
+                      (GdfTune("cape_wind.normal", 1.0f) != 0.0f));
     this->shockGlow = false;
     this->unk_1A2++;
     this->unk_1A4++;
 
     // The floor under Link stands in for the arena floor
-    if (player->actor.floorHeight > (BGCHECK_Y_MIN + 1.0f)) {
+    if ((player->stateFlags1 & PLAYER_STATE1_ON_HORSE) && (player->rideActor != NULL)) {
+        // Riding: the floor under the horse (Link's own floor isn't checked on horseback: it stays where he mounted,
+        // and the cape's hem was pushed up to it, standing straight up, wherever the ground was lower)
+        this->playerFloorY = (player->rideActor->floorHeight > (BGCHECK_Y_MIN + 1.0f))
+                                 ? player->rideActor->floorHeight
+                                 : player->rideActor->world.pos.y;
+    } else if (player->actor.floorHeight > (BGCHECK_Y_MIN + 1.0f)) {
         this->playerFloorY = player->actor.floorHeight;
     } else {
         this->playerFloorY = player->actor.world.pos.y;
@@ -6511,17 +11175,15 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
     }
 
     // Stepping or pulling himself up onto a ledge
-    if ((player->stateFlags1 & PLAYER_STATE1_CLIMBING_LEDGE) &&
-        !(player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER) && (this->actionFunc != BossGanon_Player_LedgeClimb) &&
-        (this->actionFunc != BossGanon_Player_Downed) && (this->actionFunc != BossGanon_Player_Ride) &&
-        this->playerGrounded && !this->playerHidden) {
+    if ((player->stateFlags1 & PLAYER_STATE1_CLIMBING_LEDGE) && !(player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER) &&
+        (this->actionFunc != BossGanon_Player_LedgeClimb) && (this->actionFunc != BossGanon_Player_Downed) &&
+        (this->actionFunc != BossGanon_Player_Ride) && this->playerGrounded && !this->playerHidden) {
         BossGanon_Player_SetupLedgeClimb(this, play);
     }
 
-    // Climbing a ladder or a vine wall (Play as Ganondorf (2S2H): not ported yet, he follows in his own pose)
-    if (false && (player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER) &&
-        (this->actionFunc != BossGanon_Player_Climb) && (this->actionFunc != BossGanon_Player_Downed) &&
-        !this->playerHidden) {
+    // Climbing a ladder or a vine wall
+    if ((player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER) && (this->actionFunc != BossGanon_Player_Climb) &&
+        (this->actionFunc != BossGanon_Player_Downed) && !this->playerHidden) {
         BossGanon_Player_ReleaseOrganCam(this, play);
         BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
         Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -5.0f);
@@ -6530,9 +11192,9 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
         this->playerStandLegsWeight = 0.0f;
     }
 
-    // Holding up something he found (a chest, a heart piece, ...), like Link does (2S2H: not ported yet)
-    if (false &&
-        (((player->stateFlags1 & PLAYER_STATE1_GETTING_ITEM) && (player->unk_862 != 0)) || (sGdfHoldUpTimer > 0)) &&
+    // Holding up something he found (a chest, a heart piece, ...), like Link does. Also when a cutscene has Link hold
+    // something up (Saria's Ocarina on the bridge, ...): no item-get state then, only the item shown
+    if ((BossGanon_Player_ShowingItem(play) || (sGdfHoldUpTimer > 0)) &&
         (this->actionFunc != BossGanon_Player_ItemGet) && (this->actionFunc != BossGanon_Player_Downed) &&
         (this->actionFunc != BossGanon_Player_Ride) && !this->playerHidden) {
         BossGanon_Player_ReleaseOrganCam(this, play);
@@ -6540,12 +11202,13 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
         Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -5.0f);
         this->actionFunc = BossGanon_Player_ItemGet;
         this->playerItemWeight = 0.0f;
-        Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_LAUGH));
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_LAUGH);
     }
 
-    // On his horse (or the Gerudo intro's) (2S2H: not ported yet)
-    if (false && ((player->stateFlags1 & PLAYER_STATE1_ON_HORSE) || false) &&
-        (this->actionFunc != BossGanon_Player_Ride) && (this->actionFunc != BossGanon_Player_Downed)) {
+    // On his horse (or the Gerudo intro's)
+    if (((player->stateFlags1 & PLAYER_STATE1_ON_HORSE) || (gGdfIntroCs.active && (gGdfIntroCs.horse != NULL))) &&
+        (this->actionFunc != BossGanon_Player_Ride) &&
+        (this->actionFunc != BossGanon_Player_Downed)) {
         Vec3f seat;
 
         if (BossGanon_Player_GetSeat(play, &seat)) {
@@ -6573,6 +11236,28 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
     }
 
     this->playerHidden = BossGanon_Player_ShouldHide(this, play) || GdfInvasion_IsVanished();
+
+    // His cape wears with Link's health: torn as he's hurt, mended as he heals. (Not while the Ganondorf of the
+    // tower is fighting him: that cape is torn by his own hits.)
+    if ((sVanillaGanondorf == NULL) || (sVanillaGanondorf->actor.update == NULL)) {
+        f32 wear = 0.0f;
+
+        if (CVarGetInteger(CVAR_PLAY_AS_GDF("CapeWear"), 1) && (gSaveContext.save.saveInfo.playerData.healthCapacity > 0)) {
+            wear = 1.0f - (f32)gSaveContext.save.saveInfo.playerData.health / gSaveContext.save.saveInfo.playerData.healthCapacity;
+        }
+        EnGanonMant_SetWear(wear);
+    }
+
+    // The Warlock Punch's burst of fire runs its course (drawn in BossGanon_Player_DrawWarlockFire)
+    if ((sGdfWarlockBurst > 0) && (++sGdfWarlockBurst > sGdfWarlockBurstFrames)) {
+        sGdfWarlockBurst = 0;
+    }
+
+    // The trident's whirring as it flies: stopped once it's back in his hand (or the throw is cut short)
+    if (sGdfTridentWhirring && (this->actionFunc != BossGanon_Player_TridentThrow)) {
+        Audio_StopSfxByPosAndId(&this->actor.projectedPos, NA_SE_IT_BOOMERANG_FLY);
+        sGdfTridentWhirring = false;
+    }
     if (sCape->actor.update != NULL) {
         sCape->actor.draw = this->playerHidden ? NULL : sPlayerCapeDraw;
     }
@@ -6595,9 +11280,6 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
     if (sGdfGrabState != GDF_GRAB_NONE) {
         sGdfGrabBusyFrame = play->gameplayFrames;
     }
-    if (CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)) {
-        sGdfLastBFrame = play->gameplayFrames; // (the volley)
-    }
     // Invasion mode: pacified
     if (GdfInvasion_IsPacified()) {
         if (this->actionFunc != BossGanon_Player_Pacified) {
@@ -6607,28 +11289,104 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
         if (this->actionFunc != BossGanon_Player_Downed) {
             BossGanon_Player_SetupDowned(this, play);
         }
+    } else if (sGdfLightStunNew) {
+        sGdfLightStunNew = false;
+        sGdfBallShockNew = false;
+        BossGanon_Player_SetupLightStun(this, play);
+    } else if (sGdfBallShockNew) {
+        sGdfBallShockNew = false;
+        if (this->actionFunc != BossGanon_Player_LightStun) {
+            BossGanon_Player_SetupBallShock(this, play);
+        }
     } else if ((player->invincibilityTimer > 0) && (this->playerPrevInvincibilityTimer <= 0) &&
-               (this->actionFunc != BossGanon_Player_Downed)) {
-        BossGanon_Player_SetupHurt(this, play);
+               (this->actionFunc != BossGanon_Player_Downed) && (this->actionFunc != BossGanon_Player_LightStun) &&
+               (this->actionFunc != BossGanon_Player_BallShock)) {
+        if (BossGanon_Player_SuperArmored()) {
+            // super armour: the blow lands, he doesn't flinch out of his magic or his trident's spin
+            Actor_SetColorFilter(&this->actor, 0x4000, 255, 0, 8);
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DAMAGE1);
+        } else {
+            BossGanon_Player_SetupHurt(this, play);
+        }
     }
 
     this->actionFunc(this, play);
     BossGanon_Player_UpdateGrabbed(this, play);
+    BossGanon_Player_UpdateLaunched(this, play);
+
+    // A trident summon or unsummon broken off before it was done: the stance it was going to, all the same
+    if ((sGdfStanceGoal != 0) && (this->actionFunc != BossGanon_Player_SummonTrident) &&
+        (this->actionFunc != BossGanon_Player_UnsummonTrident)) {
+        sGdfSummonBurst = 0;
+        sPlayerDarkAuraMode = false;
+        sGdfDagger = false;
+        if (sGdfStanceGoal == 1) {
+            sGdfFists = false;
+            sPlayerSwordState = GDF_SWORD_DRAWN;
+        } else if (sGdfStanceGoal == 3) {
+            sGdfFists = true;
+            sPlayerSwordState = GDF_SWORD_DRAWN;
+        } else {
+            sGdfFists = false;
+            sPlayerSwordState = GDF_SWORD_OFF;
+        }
+        sGdfFistsPending = false;
+        sGdfStanceGoal = 0;
+    }
+
+    // The dark aura stance (D-Pad Left once): purple flames oozing off him all over, rising and curling away, so it's
+    // plain he's in it (aura.flames: how many a frame; aura.flame_size; aura.flame_rise)
+    if (sPlayerDarkAuraMode && !this->playerHidden && (GdfTune("aura.flames_on", 1.0f) != 0.0f)) {
+        static const s8 sAuraLimbs[] = { 1, 2, 3, 4, 6, 7, 8, 18, 19, 20, 22, 23 };
+        f32 count = GdfTune("aura.flames", 2.0f);
+        s32 n = (s32)count + ((Rand_ZeroOne() < (count - (s32)count)) ? 1 : 0);
+
+        for (s32 k = 0; k < n; k++) {
+            Vec3f p = BossGanon_Player_LimbPoint(sAuraLimbs[(s32)Rand_ZeroFloat(ARRAY_COUNT(sAuraLimbs) - 0.01f)],
+                                                 Rand_ZeroFloat(1500.0f));
+            Vec3f vel;
+            Vec3f accel;
+
+            p.x += Rand_CenteredFloat(18.0f);
+            p.y += Rand_CenteredFloat(18.0f);
+            p.z += Rand_CenteredFloat(18.0f);
+            vel.x = Rand_CenteredFloat(1.6f);
+            vel.y = GdfTune("aura.flame_rise", 1.2f) + Rand_ZeroFloat(0.8f);
+            vel.z = Rand_CenteredFloat(1.6f);
+            accel.x = vel.x * -0.05f;
+            accel.y = 0.08f;
+            accel.z = vel.z * -0.05f;
+            GdfDeadDb_Oot(play, &p, &vel, &accel, (s16)(GdfTune("aura.flame_size", 45.0f) + Rand_ZeroFloat(25.0f)),
+                                 -2, 200, 90, 255, 255, 60, 0, 150, 1, 12, false);
+        }
+    }
+
+    // The swish of flying in every stance: the plain float plays it itself (BossGanon_Player_Float); levitating with
+    // the trident or his fists out (their own idle and moves) it was silent
+    if (PlayAsGanondorf_IsLevitating() && (this->actionFunc != BossGanon_Player_Float) && !this->playerHidden) {
+        Player* flyer = GET_PLAYER(play);
+
+        if (Math_Vec3f_DistXYZ(&flyer->actor.world.pos, &flyer->actor.prevPos) > 1.0f) {
+            Sfx_PlaySfxAtPos(&this->actor.projectedPos, NA_SE_EN_FANTOM_FLOAT - SFX_FLAG);
+        }
+    }
 
     {
         // The dark aura handles his legs itself (it walks)
-        u8 standLegs =
-            (this->actionFunc != BossGanon_Player_DarkAura) && (this->actionFunc != BossGanon_Player_Climb) &&
-            this->playerGrounded && !this->playerHidden &&
-            ((this->actionFunc == BossGanon_Player_Block) || (this->actionFunc == BossGanon_Player_ChargeLightBall) ||
-             (this->actionFunc == BossGanon_Player_Throw) || (this->actionFunc == BossGanon_Player_ChargeBigMagic) ||
-             (this->actionFunc == BossGanon_Player_Laugh) || (this->actionFunc == BossGanon_Player_Hurt));
+        u8 standLegs = (this->actionFunc != BossGanon_Player_DarkAura) && (this->actionFunc != BossGanon_Player_Climb) &&
+                       this->playerGrounded && !this->playerHidden &&
+                       ((this->actionFunc == BossGanon_Player_Block) ||
+                        (this->actionFunc == BossGanon_Player_ChargeLightBall) ||
+                        (this->actionFunc == BossGanon_Player_Throw) ||
+                        (this->actionFunc == BossGanon_Player_ChargeBigMagic) ||
+                        (this->actionFunc == BossGanon_Player_Laugh) || (this->actionFunc == BossGanon_Player_Hurt));
         // (the ground pound keeps its own floating legs, tucked as when he levitates, on the ground too)
 
         // In fast (the morph into the action already smooths it); out over ~13 frames, longer than the 10-frame
         // morph back to his standing idle, so the floating root height never shows
         Math_ApproachF(&this->playerStandLegsWeight, standLegs ? 1.0f : 0.0f, 1.0f, standLegs ? 0.5f : 0.08f);
-        if ((this->actionFunc == BossGanon_Player_DarkAura) || (this->actionFunc == BossGanon_Player_Climb)) {
+        if ((this->actionFunc == BossGanon_Player_DarkAura) || (this->actionFunc == BossGanon_Player_Climb) ||
+            (this->actionFunc == BossGanon_Player_HeroIntro)) { // (seated at the organ: his own legs)
             this->playerStandLegsWeight = 0.0f;
         } else if (this->playerGrounded) {
             BossGanon_Player_StandLegs(this);
@@ -6639,10 +11397,13 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
 
     // The Gerudo intro's direction: his arm pose, head and hand
     BossGanon_Player_ApplyIntroCs(this, play);
+    // Taken up by a blue warp: standing straight, looking up
+    BossGanon_Player_ApplyWarpPose(this, play);
 
     // His taunt (D-pad Up) works in cutscenes and conversations too, where his other moves don't
     if (CHECK_BTN_ALL(play->state.input[0].press.button, BTN_DUP) && !this->playerHidden &&
-        !GanondorfSongs_IsOcarinaOut() &&
+        !BossGanon_Player_Warping(play) &&
+        !GanondorfSongs_IsOcarinaOut() && !gGdfIntroCs.active &&
         ((player->stateFlags1 & (PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_TALKING)) ||
          (play->csCtx.state != CS_STATE_IDLE)) &&
         ((this->actionFunc == BossGanon_Player_Float) || (this->actionFunc == BossGanon_Player_SwordIdle) ||
@@ -6650,7 +11411,7 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
         BossGanon_Player_SetupLaugh(this, play);
     }
     // So does the dance: D-Pad Down, or the menu's button (on the ground)
-    if (!this->playerHidden && !GanondorfSongs_IsOcarinaOut() && this->playerGrounded &&
+    if (!this->playerHidden && !GanondorfSongs_IsOcarinaOut() && !gGdfIntroCs.active && this->playerGrounded &&
         ((player->stateFlags1 & (PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_TALKING)) ||
          (play->csCtx.state != CS_STATE_IDLE)) &&
         ((this->actionFunc == BossGanon_Player_Float) || (this->actionFunc == BossGanon_Player_Brood) ||
@@ -6689,6 +11450,13 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
         sGdfTridentState = GDF_TRIDENT_IN_HAND;
     }
 
+    // Saves from before the fix to his kick at barred doors: the Forest Temple's block puzzle room (room 16) marked
+    // cleared before its green Poe (Amy, switch flag 0x1F) was beaten, so she could never rise; lift that
+    if (false &&
+        !Flags_GetSwitch(play, 0x1F) && Flags_GetClear(play, 16)) {
+        Flags_UnsetClear(play, 16);
+    }
+
     // He kicks doors open
     BossGanon_Player_ApplyDoorKick(this, play);
     BossGanon_Player_ApplyChestKick(this, play);
@@ -6707,13 +11475,8 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
             Vec3f pos = player->actor.world.pos;
 
             pos.y += 20.0f;
-            {
-                Color_RGBA8 prim = { 200, 120, 255, 255 };
-                Color_RGBA8 env = { 60, 0, 120, 255 };
-
-                EffectSsDeadDb_Spawn(play, &pos, &zero, &zero, &prim, &env, 150, 0, 9);
-            }
-            Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_SPARK));
+            GdfDeadDb_Oot(play, &pos, &zero, &zero, 150, 0, 200, 120, 255, 255, 60, 0, 120, 1, 9, false);
+            BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_SPARK);
             this->playerCrawlFlame = flame;
         }
     }
@@ -6778,6 +11541,7 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
         Math_ApproachZeroF(&this->playerAuraAlpha, 1.0f, 20.0f);
         Math_ApproachZeroF(&this->playerAuraScale, 1.0f, 0.02f);
     }
+    sGdfSwdWalk = -1.0f;
     if (sGdfRoaming) {
         // Where he walked to, standing on the floor there (the ground offset is relative to Link's height)
         this->actor.world.pos.y = player->actor.world.pos.y + this->playerGroundOffset;
@@ -6791,8 +11555,12 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
         // a half circle around Link's facing.)
         Math_ApproachS(&this->actor.shape.rot.y, sGdfRoamYaw, 3, 0x1800);
         this->actor.yawTowardsPlayer = this->actor.shape.rot.y;
+    } else if (sGdfSwdWalk > 0.5f) {
+        // Walking to his place for the Master Sword: he faces his way (then the stone, below, as Link does)
+        Math_ApproachS(&this->actor.shape.rot.y, sGdfSwdWalkYaw, 3, 0x1800);
+        this->actor.yawTowardsPlayer = this->actor.shape.rot.y;
     } else if ((this->actionFunc == BossGanon_Player_SwordAttack) && (this->playerSwordAttack == GDF_SWORD_ATK_SPIN) &&
-               (this->playerSpinYaw != 0)) {
+        (this->playerSpinYaw != 0)) {
         this->actor.shape.rot.y = this->playerDashYaw + this->playerSpinYaw;
     } else if (BossGanon_Player_IsBusy(thisx)) {
         Math_ApproachS(&this->actor.shape.rot.y, this->actor.yawTowardsPlayer, 3, 0x1000);
@@ -6926,18 +11694,18 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
     }
 
     if ((this->lensFlareMode != 0) && !this->playerHidden) {
-        gCustomLensFlare1On = true;
+        gCustomLensFlareOn = true;
         sPlayerLensFlareOn = true;
 
         if (this->lensFlareMode == 1) {
-            gCustomLensFlare1Pos = this->actor.world.pos;
+            gCustomLensFlarePos = this->actor.world.pos;
         }
 
-        D_801F4E44 = this->lensFlareScale;
-        D_801F4E48 = 10.0f;
-        D_801F4E4C = 0;
+        gLensFlareScale = this->lensFlareScale;
+        gLensFlareColorIntensity = 10.0f;
+        gLensFlareScreenFillAlpha = 0;
     } else if (sPlayerLensFlareOn) {
-        gCustomLensFlare1On = false;
+        gCustomLensFlareOn = false;
         sPlayerLensFlareOn = false;
     }
 
@@ -6952,13 +11720,29 @@ static void BossGanon_Player_Update_Impl(Actor* thisx, PlayState* play) {
         xOffset = (sinf(i * 1.2566371f) * 600.0f);
         zOffset = (cosf(i * 1.2566371f) * 600.0f);
 
-        Actor_SpawnAsChild(&play->actorCtx, &this->actor, play, ACTOR_PLAYER_GDF, this->unk_1FC.x + xOffset,
+        Actor_SpawnAsChild(&play->actorCtx, &this->actor, play, ACTOR_BOSS_GANON, this->unk_1FC.x + xOffset,
                            this->unk_1FC.y, this->unk_1FC.z + zOffset, 0, (s16)(i * 13107.2f) + 0x6000, 0, 0xFA + i);
         this->unk_274 = 0;
     }
 }
 
 // Ganondorf's light ball, thrown by the player. Flies straight and bursts on enemies, walls and floors.
+
+// The Hero at the tower top (GanondorfHeroLink.cpp), still standing; NULL when he isn't here
+static Actor* BossGanon_Player_FindHero(PlayState* play) {
+    static const s32 cats[] = { ACTORCAT_BOSS, ACTORCAT_ENEMY };
+    s32 i;
+    Actor* actor;
+
+    for (i = 0; i < ARRAY_COUNT(cats); i++) {
+        for (actor = play->actorCtx.actorLists[cats[i]].first; actor != NULL; actor = actor->next) {
+            if ((actor->update != NULL) && GdfHero_Is(actor) && (actor->colChkInfo.health > 0)) {
+                return actor;
+            }
+        }
+    }
+    return NULL;
+}
 
 // Points the ball at a spot (NULL: the nearest Link) at its speed
 static void BossGanon_PlayerBall_Aim(BossGanon* this, PlayState* play, Vec3f* at) {
@@ -6982,6 +11766,9 @@ static void BossGanon_PlayerBall_Aim(BossGanon* this, PlayState* play, Vec3f* at
                 bestDist = d;
                 best = actor;
             }
+        }
+        if (best == NULL) {
+            best = BossGanon_Player_FindHero(play); // (the Hero at the tower top)
         }
         if (best == NULL) {
             return;
@@ -7044,7 +11831,7 @@ static void BossGanon_PlayerLightBall_Update_Impl(Actor* thisx, PlayState* play)
         return;
     }
 
-    Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_FIRE - SFX_FLAG));
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_FIRE - SFX_FLAG);
     Actor_SetScale(&this->actor, ((this->unk_1A2 % 2) != 0) ? 6.0f : 5.25f);
     if (this->actor.home.rot.z == 1) {
         BossGanon_FireballFlames(play, &this->actor.world.pos, this->unk_1A2); // the fireball ring's
@@ -7096,28 +11883,58 @@ static void BossGanon_PlayerLightBall_Update_Impl(Actor* thisx, PlayState* play)
         burst = true;
     }
 
-    // Invasion mode, the volley: sent back by a Link, the ball flies at Ganondorf; B just as it reaches him sends it
-    // back at a Link (a little faster each time), missing gets him hit
+    // The volley (Invasion mode's Links, and the Hero at the tower top): sent back, the ball flies at Ganondorf; his
+    // cape up (R) as it reaches him swats it back (a little faster each time), as it does the tower Ganondorf's own
+    // balls. Missing gets him hit
     if ((this->unk_1A6 != 0) && (sPlayerGanondorf != NULL) && (sPlayerGanondorf->actor.update != NULL)) {
         Vec3f him = sPlayerGanondorf->actor.world.pos;
         f32 dist;
 
         him.y += 70.0f;
         dist = Math_Vec3f_DistXYZ(&this->actor.world.pos, &him);
-        if ((dist < 110.0f) && ((u32)(play->gameplayFrames - sGdfLastBFrame) < 8)) {
+        u8 hero = (BossGanon_Player_FindHero(play) != NULL);
+
+        // (fast as it gets in the Hero's rally, the window and the hit are as wide as one frame's flight, so it can't
+        // slip through between frames)
+        f32 window = MAX(110.0f, this->actor.speed * 1.5f);
+        f32 hitAt = MAX(50.0f, this->actor.speed * 1.1f);
+
+        if ((dist < window) && BossGanon_Player_IsCapeUp(&sPlayerGanondorf->actor)) {
             BossGanon_PlayerBall_Aim(this, play, NULL);
             this->unk_1A6 = 0;
             this->unk_1A4++;
             this->actor.speed = MIN(this->actor.speed * 1.1f, 40.0f);
             this->timers[2] = 90;
+            this->collider.base.atFlags = AT_ON | AT_TYPE_PLAYER; // (his again)
+            this->collider.elem.atDmgInfo.damage = 4;
             Audio_PlayActorSound2(&sPlayerGanondorf->actor, NA_SE_IT_SWORD_REFLECT_MG);
-        } else if (dist < 50.0f) {
+        } else if (dist < hitAt) {
             GdfInvasion_BallHitGanondorf();
+            if (hero) {
+                GdfHero_StunGanondorf(play); // (the Hero won the rally: down Ganondorf goes, open to his sword)
+            }
             burst = true;
             hitSomething = true;
         } else {
             BossGanon_PlayerBall_Aim(this, play, &him);
             this->timers[2] = MAX(this->timers[2], 30);
+        }
+    }
+
+    // The Water Temple gate's fish-shaped lock only takes the hookshot, which his attacks don't count as (enemies
+    // would treat every hit as a hookshot pull): a ball reaching it, even as it bursts on the gate, pulls it out
+    if (!hitSomething && (this->unk_1A6 == 0)) {
+        Actor* lock;
+
+        for (lock = play->actorCtx.actorLists[ACTORCAT_PROP].first; lock != NULL; lock = lock->next) {
+            if ((lock->id == ACTOR_BG_SPOT06_OBJECTS) && (lock->params == 1) &&
+                false &&
+                (Math_Vec3f_DistXYZ(&this->actor.world.pos, &lock->world.pos) < 70.0f)) {
+                (void)lock;
+                hitSomething = true;
+                burst = true;
+                break;
+            }
         }
     }
 
@@ -7209,16 +12026,28 @@ static void BossGanon_PlayerBigMagic_Update_Impl(Actor* thisx, PlayState* play) 
             this->fwork[GDF_FWORK_1] = 255.0f;
             this->csCamMaxStepScale = 0.0f;
             this->unk_1F0 = (dorf != NULL) ? dorf->playerAimPos : this->actor.world.pos;
-            // Fan out like the vanilla balls
-            this->actor.shape.rot.y = this->actor.world.rot.y + (index * 0x2000) - 0x4000;
+            // Fan out like the vanilla balls (narrower, bigmagic.fan: the vanilla's 90 degrees each side sent the outer
+            // ones into the walls of small rooms, like the tower top, before they could turn)
+            {
+                s16 fan = (s16)GdfTune("bigmagic.fan", 4096.0f);
+
+                this->actor.shape.rot.y = this->actor.world.rot.y + (index * fan) - (2 * fan);
+            }
             this->actor.shape.rot.x = 0;
             // fallthrough
         case 11:
-            // Spread out for a moment, then home in
-            if (this->timers[0] < 8) {
-                target = BossGanon_Player_FindTarget(play, &this->actor.world.pos, this->actor.shape.rot.y, 600.0f,
-                                                     0x6000, false);
-                targetPos = (target != NULL) ? target->focus.pos : this->unk_1F0;
+            // Spread out for a moment, then home in (sooner and turning harder than before: bigmagic.home_after,
+            // _turn, _turn_ramp)
+            if (this->timers[0] < (s16)GdfTune("bigmagic.home_after", 12.0f)) {
+                if ((this->unk_1A4 != 0) && (sPlayerGanondorf != NULL) && (sPlayerGanondorf->actor.update != NULL)) {
+                    // Sent back by the Hero's spin attack: it hunts Ganondorf now
+                    targetPos = sPlayerGanondorf->actor.world.pos;
+                    targetPos.y += 70.0f;
+                } else {
+                    target = BossGanon_Player_FindTarget(play, &this->actor.world.pos, this->actor.shape.rot.y,
+                                                         600.0f, 0x6000, false);
+                    targetPos = (target != NULL) ? target->focus.pos : this->unk_1F0;
+                }
 
                 yawTarget = Math_Vec3f_Yaw(&this->actor.world.pos, &targetPos);
                 dist = sqrtf(SQ(targetPos.x - this->actor.world.pos.x) + SQ(targetPos.z - this->actor.world.pos.z));
@@ -7226,9 +12055,10 @@ static void BossGanon_PlayerBigMagic_Update_Impl(Actor* thisx, PlayState* play) 
 
                 Math_ApproachS(&this->actor.shape.rot.y, yawTarget, 1, this->csCamMaxStepScale);
                 Math_ApproachS(&this->actor.shape.rot.x, pitchTarget, 1, this->csCamMaxStepScale);
-                Math_ApproachF(&this->csCamMaxStepScale, 2048.0f, 1.0f, 128.0f);
+                Math_ApproachF(&this->csCamMaxStepScale, GdfTune("bigmagic.turn", 4096.0f), 1.0f,
+                               GdfTune("bigmagic.turn_ramp", 512.0f));
 
-                wobble = CLAMP(dist * 10.0f, 0.0f, 6144.0f);
+                wobble = CLAMP(dist * 10.0f, 0.0f, 6144.0f) * GdfTune("bigmagic.wobble", 0.5f);
             } else {
                 wobble = 6144.0f;
             }
@@ -7246,7 +12076,16 @@ static void BossGanon_PlayerBigMagic_Update_Impl(Actor* thisx, PlayState* play) 
                 numEffects = 10;
             }
 
-            if ((numEffects != 40) && !BossGanon_PlayerBall_NearLink(this, play)) {
+            if (this->unk_1A4 != 0) {
+                // (sent back: it reaches only Ganondorf, and strikes him down)
+                if ((numEffects != 40) && (sPlayerGanondorf != NULL) &&
+                    (Math_Vec3f_DistXYZ(&this->actor.world.pos, &sPlayerGanondorf->actor.world.pos) < 110.0f)) {
+                    GdfHero_StunGanondorf(play);
+                    numEffects = 40;
+                    this->unk_1C2 = 1;
+                    this->actor.speed = 0.0f;
+                }
+            } else if ((numEffects != 40) && !BossGanon_PlayerBall_NearLink(this, play)) {
                 // Still hits what it touches on the frame it bursts against a wall (eye switches). (In Invasion mode,
                 // near a Link his own game decides: only a spin attack stops it)
                 Collider_UpdateCylinder(&this->actor, &this->collider);
@@ -7298,13 +12137,9 @@ typedef struct {
 
 static GdfAuraVictim sGdfAuraVictims[GDF_AURA_MAX_TRACKED];
 
-// ---- The dark aura against bosses ----
-// Some bosses can only be hurt or opened up with a weapon he doesn't have (hookshot for Morpha, arrows for Phantom
-// Ganon in the paintings, boomerang for Barinade, the mirror shield for Twinrova). So no boss can leave him stuck,
-// the dark aura stands in for whatever the boss needs. The boss's own code asks here, then fakes the hit with
-// BossGanon_Player_AuraFakeHit so its damage logic runs as usual. Bosses get a wider reach than enemies: many fly or
-// keep their distance.
-static ColliderInfo sGdfAuraHitInfo;
+static f32 BossGanon_Player_AuraRadius(BossGanon* this) {
+    return 600.0f * this->playerAuraScale;
+}
 
 // Marks the collider as hit by the aura, carrying dmgFlags (elem: the element that was hit, may be NULL)
 
@@ -7328,24 +12163,284 @@ static void BossGanon_Player_KeepFloatRoot(BossGanon* this) {
     }
 }
 
+// SoH: "Play as Ganondorf", the Legendary Hero's Light Aura against his Dark Aura: it presses the dark back, and when
+// it's pressed small enough it breaks (he's thrown out of it, staggered, and can't raise it again for a while)
+static u32 sGdfAuraLockedUntil = 0;
+
+// The Legendary Hero's Light Aura against it: not shrunk away at once, but cracked, a little more each moment he's
+// near, light seeping through the cracks (a crack's sound at each quarter), until it shatters (BreakDarkAura).
+// Let alone, it slowly mends; let go and raised again, the cracks are still there.
+static f32 sGdfAuraCrack = 0.0f; // 0 whole, 1 about to shatter
+static u8 sGdfAuraCrackStage = 0;
+static u32 sGdfAuraCrackedAt = 0;
+
 void BossGanon_Player_SetupDarkAura(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // SoH: broken by the Legendary Hero's light: not again yet
+    if (play->gameplayFrames < sGdfAuraLockedUntil) {
+        Audio_PlayActorSound2(&this->actor, NA_SE_SY_ERROR);
+        return;
+    }
+    // Invasion mode: his attacks cost magic
+    if (!GdfInvasion_PayAttack(20)) {
+        return;
+    }
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfRaiseHandLoopAnim, -5.0f);
+    this->actionFunc = BossGanon_Player_DarkAura;
+    this->playerAuraTimer = 0;
+    memset(sGdfAuraVictims, 0, sizeof(sGdfAuraVictims));
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DARKWAVE);
+    Audio_PlayActorSound2(&this->actor, NA_SE_EV_TRIFORCE_MARK);
+}
+
+static GdfAuraVictim* BossGanon_Player_AuraVictim(Actor* actor) {
+    GdfAuraVictim* freeSlot = NULL;
+    s32 i;
+
+    for (i = 0; i < GDF_AURA_MAX_TRACKED; i++) {
+        if (sGdfAuraVictims[i].actor == actor) {
+            return &sGdfAuraVictims[i];
+        }
+        if ((freeSlot == NULL) && (sGdfAuraVictims[i].actor == NULL)) {
+            freeSlot = &sGdfAuraVictims[i];
+        }
+    }
+    if (freeSlot != NULL) {
+        freeSlot->actor = actor;
+        freeSlot->frames = 0;
+    }
+    return freeSlot;
 }
 
 // Is this actor still in the enemy list (a tracked one may have died and been freed since)
+static s32 BossGanon_Player_IsLiveEnemy(PlayState* play, Actor* actor) {
+    Actor* it = play->actorCtx.actorLists[ACTORCAT_ENEMY].first;
+
+    while (it != NULL) {
+        if (it == actor) {
+            return true;
+        }
+        it = it->next;
+    }
+    return false;
+}
+
+static void BossGanon_Player_AuraKill(BossGanon* this, PlayState* play) {
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    Vec3f center = this->actor.world.pos;
+    f32 radius = BossGanon_Player_AuraRadius(this);
+    Actor* actor;
+    s32 i;
+
+    // Forget actors that are gone
+    for (i = 0; i < GDF_AURA_MAX_TRACKED; i++) {
+        if ((sGdfAuraVictims[i].actor != NULL) && !BossGanon_Player_IsLiveEnemy(play, sGdfAuraVictims[i].actor)) {
+            sGdfAuraVictims[i].actor = NULL;
+        }
+    }
+
+    actor = play->actorCtx.actorLists[ACTORCAT_ENEMY].first;
+    while (actor != NULL) {
+        Actor* next = actor->next;
+        f32 dx = actor->world.pos.x - center.x;
+        f32 dz = actor->world.pos.z - center.z;
+        f32 dy = actor->world.pos.y - (this->actor.world.pos.y - 40.0f);
+
+        if ((actor->update != NULL) && (SQ(dx) + SQ(dz) < SQ(radius + 20.0f)) && (dy > -80.0f) && (dy < 300.0f)) {
+            GdfAuraVictim* victim = BossGanon_Player_AuraVictim(actor);
+
+            // Any hit now kills
+            if (actor->colChkInfo.health > 1) {
+                actor->colChkInfo.health = 1;
+            }
+            if ((victim != NULL) && (actor->colChkInfo.health != 0)) {
+                victim->frames++;
+                if ((victim->frames % 6) == 1) {
+                    (void)0; // (Phantom Ganon's shock: Ocarina of Time only)
+                }
+                // The aura can't hurt it: destroy it
+                if (victim->frames >= GDF_AURA_FORCE_KILL_FRAMES) {
+                    Vec3f pos = actor->world.pos;
+
+                    pos.y += 20.0f;
+                    GdfDeadDb_Oot(play, &pos, &zero, &zero, 120, 0, 200, 120, 255, 255, 60, 0, 120, 1, 9,
+                                         true);
+                    Item_DropCollectibleRandom(play, actor, &actor->world.pos, 0x10);
+                    victim->actor = NULL;
+                    Actor_Kill(actor);
+                }
+            }
+        }
+        actor = next;
+    }
+
+    // The aura itself hits everything in it, with all of his damage types
+    this->collider.dim.radius = (s16)radius;
+    this->collider.dim.height = 260;
+    this->collider.dim.yShift = 0;
+    this->collider.dim.pos.x = (s16)center.x;
+    this->collider.dim.pos.y = (s16)(this->actor.world.pos.y - 80.0f);
+    this->collider.dim.pos.z = (s16)center.z;
+    BossGanon_Player_SetAT(this, play);
+}
 
 void BossGanon_Player_DarkAura(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    Input* input = &play->state.input[0];
+    Player* player = GET_PLAYER(play);
+    Vec3s arms[8];
+    Vec3s* joints = this->skelAnime.jointTable;
+    s32 i;
+
+    SkelAnime_Update(&this->skelAnime);
+
+    sCape->backPush = -3.0f;
+    sCape->backSwayMagnitude = 1.0f;
+    sCape->sideSwayMagnitude = -3.0f;
+    sCape->minDist = 20.0f;
+
+    // He faces where he moves
+    this->actor.yawTowardsPlayer = player->actor.shape.rot.y;
+
+    // On the ground he walks with the aura up: his arms keep the raised-hand pose, his legs stand and walk
+    if (this->playerGrounded) {
+        for (i = 0; i < 8; i++) {
+            arms[i] = joints[1 + 2 + i];
+        }
+        this->playerStandLegsWeight = 1.0f;
+        BossGanon_Player_StandLegs(this);
+        BossGanon_Player_UpdateWalk(this, play);
+        for (i = 0; i < 8; i++) {
+            joints[1 + 2 + i] = arms[i];
+        }
+    } else {
+        this->playerWalkWeight = 0.0f;
+        BossGanon_Player_KeepFloatRoot(this);
+    }
+
+    // The Triforce of Power glows on his raised hand
+    Math_ApproachF(&this->fwork[GDF_TRIFORCE_PRIM_A], 255.0f, 1.0f, 15.0f);
+    Math_ApproachF(&this->fwork[GDF_TRIFORCE_SCALE], 0.6f, 1.0f, 0.3f);
+    Math_ApproachF(&this->fwork[GDF_TRIFORCE_PRIM_B], 170.0f, 1.0f, 2.55f);
+    Math_ApproachF(&this->fwork[GDF_TRIFORCE_ENV_G], 200.0f, 1.0f, 3.0f);
+
+    Math_ApproachF(&this->playerAuraScale, GDF_AURA_MAX_SCALE, 1.0f, 0.02f);
+    Math_ApproachF(&this->playerAuraAlpha, 255.0f, 1.0f, 20.0f);
+
+    this->playerAuraTimer++;
+    if ((this->playerAuraTimer % 2) == 0) {
+        BossGanonEff_SpawnShock(play, 700.0f, GDF_SHOCK_PLAYER_PURPLE);
+    }
+    // Cracked by the Hero's light: his light crackling through it, the more the more cracked; mending slowly once
+    // he's not pressing it
+    if (sGdfAuraCrack > 0.0f) {
+        if (Rand_ZeroOne() < (sGdfAuraCrack * 0.35f)) {
+            BossGanonEff_SpawnShock(play, 700.0f, GDF_SHOCK_DORF_YELLOW);
+        }
+        if ((u32)(play->gameplayFrames - sGdfAuraCrackedAt) > 10) {
+            sGdfAuraCrack = MAX(sGdfAuraCrack - (1.0f / MAX(GdfTune("hero.light_aura_mend_frames", 300.0f), 1.0f)),
+                                0.0f);
+            sGdfAuraCrackStage = (u8)(sGdfAuraCrack * 4.0f);
+        }
+    }
+    // The deadly aura's sound as in the tower intro, when he turns it on Link: the dark wave once (on the press, in
+    // BossGanon_Player_SetupDarkAura), then its deep throbbing hum held as long as the aura is
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DARKWAVE_M - SFX_FLAG);
+
+    if (this->playerAuraScale > 0.05f) {
+        BossGanon_Player_AuraKill(this, play);
+    }
+
+    // Until B is let go
+    if (!CHECK_BTN_ALL(input->cur.button, BTN_B) || this->playerHidden || !sPlayerDarkAuraMode) {
+        BossGanon_Player_SetupFloat(this, play);
+    }
 }
 
 // The purple vortex from his throne room, standing around him
 static void BossGanon_Player_DrawDarkAura(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    f32 scale = this->playerAuraScale;
+    u32 frames = play->gameplayFrames;
+
+    if ((this->playerAuraAlpha <= 0.0f) || (scale <= 0.0f)) {
+        return;
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Matrix_Push();
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gDPPipeSync(POLY_XLU_DISP++);
+    gSPSegment(POLY_XLU_DISP++, 0x08,
+               Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * -8, 0, 0x20, 0x40, 1, frames * -4, frames * -8,
+                                  0x20, 0x20, -8, 0, -4, -8));
+    {
+        // (cracked: it flickers, thins and pales, and shrinks a little)
+        f32 c = sGdfAuraCrack;
+        f32 flick = (c > 0.0f) ? (1.0f - c * 0.55f * Rand_ZeroOne()) : 1.0f;
+
+        gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, (u8)(100 + 80 * c), (u8)(60 * c), 200,
+                        (u8)(this->playerAuraAlpha * flick));
+        gDPSetEnvColor(POLY_XLU_DISP++, (u8)(130 + 100 * c), (u8)(90 * c), 0, 128);
+        scale *= 1.0f - (0.2f * c);
+    }
+
+    Matrix_Translate(this->actor.world.pos.x, this->actor.world.pos.y - 60.0f, this->actor.world.pos.z, MTXMODE_NEW);
+    Matrix_RotateY(BINANG_TO_RAD((s16)(frames * 0x300)), MTXMODE_APPLY);
+    Matrix_Scale(scale, scale * GDF_AURA_HEIGHT_SCALE, scale, MTXMODE_APPLY);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_XLU_DISP++, SEGMENTED_TO_VIRTUAL(gGanondorfVortexDL));
+
+    // The light through its cracks: the same vortex inside it, the Hero's gold-white, as strong as it's cracked
+    if (sGdfAuraCrack > 0.05f) {
+        f32 c = sGdfAuraCrack;
+
+        gDPPipeSync(POLY_XLU_DISP++);
+        gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255, 220, (u8)(200.0f * c * (0.6f + 0.4f * Rand_ZeroOne())));
+        gDPSetEnvColor(POLY_XLU_DISP++, 255, 200, 60, 128);
+        Matrix_Translate(this->actor.world.pos.x, this->actor.world.pos.y - 60.0f, this->actor.world.pos.z,
+                         MTXMODE_NEW);
+        Matrix_RotateY(BINANG_TO_RAD((s16)(frames * -0x500)), MTXMODE_APPLY);
+        Matrix_Scale(scale * 0.9f, scale * GDF_AURA_HEIGHT_SCALE * 0.95f, scale * 0.9f, MTXMODE_APPLY);
+        gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPDisplayList(POLY_XLU_DISP++, SEGMENTED_TO_VIRTUAL(gGanondorfVortexDL));
+    }
+
+    Matrix_Pop();
+
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
 // Crawlspaces: a flickering purple flame where Link is (gameplay_keep's torch flame, tinted)
 static void BossGanon_Player_DrawCrawlFlame(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    Player* player = GET_PLAYER(play);
+    u32 frames = play->gameplayFrames;
+    f32 flicker;
+
+    if (!PlayAsGanondorf_IsCrawlFlame(play, player)) {
+        return;
+    }
+    flicker = 1.0f + (Math_SinS((s16)(frames * 0x1C00)) * 0.08f);
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Matrix_Push();
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gSPSegment(POLY_XLU_DISP++, 0x08,
+               Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, 0, 32, 64, 1, 0, (frames * -20) & 511, 32, 128, 0, 0, 0,
+                                  -20));
+    gDPSetPrimColor(POLY_XLU_DISP++, 0x80, 0x80, 255, 170, 255, 255);
+    gDPSetEnvColor(POLY_XLU_DISP++, 100, 0, 255, 0);
+
+    Matrix_Translate(player->actor.world.pos.x, player->actor.world.pos.y + 2.0f, player->actor.world.pos.z,
+                     MTXMODE_NEW);
+    // Always faces the camera, like a torch flame
+    Matrix_RotateY(BINANG_TO_RAD((s16)(Camera_GetCamDirYaw(GET_ACTIVE_CAM(play)) + 0x8000)), MTXMODE_APPLY);
+    Matrix_Scale(0.012f, 0.012f * flicker, 0.012f, MTXMODE_APPLY);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_XLU_DISP++, gEffFire1DL);
+    Matrix_Pop();
+
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -7357,20 +12452,221 @@ static void BossGanon_Player_DrawCrawlFlame(BossGanon* this, PlayState* play) {
 
 #define GDF_RIDE_CYCLE_FRAMES 24.0f
 
-// clang-format off
 static const Vec3s sGdfReinsPoses[2][3] = {
     { { -2360, 1441, -10464 }, { 937, -6137, -15592 }, { -1175, -1047, -4413 } }, // left arm
-    { { 32515, 31667, 18489 }, { 149, 6346, -13011 }, { 2096, 1076, -3143 } },    // right arm
+    { { 32515, 31667, 18489 }, { 149, 6346, -13011 }, { 2096, 1076, -3143 } }, // right arm
 };
-// clang-format on
+
+// Young Ganondorf's own horseback ride and idle (object_gndd, the drawbridge cutscene's), read from the player's ROM
+// data offline and turned into his clip rows (bone directions, pelvis, chest and head turns) by the converter
+static const Vec3s sGdfClipHorseRide[24][13] = {
+    { { 17267, -20652, 13242 }, { 2570, -21565, -20697 }, { -24346, -16475, 5989 }, { -1676, -26452, -14052 }, { -1397, -29398, -5815 }, { -1231, -4182, 29682 }, { -4140, -29403, -4278 }, { 7504, -8559, 27757 }, { -16783, 4009, -16488 }, { 16387, -12699, 16379 }, { -16659, -15012, -16049 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 17314, -20556, 13329 }, { 2523, -21590, -20677 }, { -24034, -16697, 6601 }, { -1993, -26154, -14561 }, { -1400, -29484, -5358 }, { -1229, -4396, 29651 }, { -4129, -29418, -4191 }, { 7494, -8601, 27746 }, { -16783, 4009, -16488 }, { 16386, -12632, 16379 }, { -16663, -15030, -16045 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 17441, -20294, 13563 }, { 2395, -21656, -20622 }, { -23274, -17178, 7952 }, { -2768, -25465, -15616 }, { -1406, -29679, -4144 }, { -1223, -5007, 29554 }, { -4097, -29457, -3940 }, { 7465, -8733, 27713 }, { -16783, 4009, -16488 }, { 16386, -12447, 16380 }, { -16675, -15077, -16033 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 17632, -19891, 13909 }, { 2198, -21766, -20529 }, { -22459, -17564, 9332 }, { -3598, -24770, -16537 }, { -1412, -29871, -2388 }, { -1218, -5962, 29376 }, { -4040, -29515, -3540 }, { 7416, -8962, 27653 }, { -16783, 4009, -16488 }, { 16386, -12167, 16380 }, { -16696, -15150, -16012 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 17871, -19372, 14330 }, { 1954, -21917, -20392 }, { -21927, -17621, 10427 }, { -4138, -24335, -17049 }, { -1415, -29965, -299 }, { -1214, -7195, 29099 }, { -3960, -29585, -3003 }, { 7349, -9297, 27560 }, { -16783, 4009, -16488 }, { 16386, -11817, 16380 }, { -16726, -15240, -15983 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18142, -18768, 14786 }, { 1677, -22104, -20214 }, { -21773, -17318, 11226 }, { -4294, -24218, -17178 }, { -1415, -29906, 1901 }, { -1214, -8595, 28717 }, { -3858, -29659, -2334 }, { 7256, -9734, 27434 }, { -16783, 4009, -16488 }, { 16385, -11420, 16380 }, { -16765, -15342, -15944 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18432, -18104, 15248 }, { 1385, -22326, -19991 }, { -21933, -16735, 11786 }, { -4132, -24357, -17019 }, { -1412, -29706, 3948 }, { -1216, -9984, 28264 }, { -3727, -29728, -1543 }, { 7142, -10265, 27269 }, { -16783, 4009, -16488 }, { 16385, -10999, 16381 }, { -16816, -15450, -15893 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18719, -17422, 15687 }, { 1092, -22567, -19736 }, { -22290, -15989, 12145 }, { -3771, -24662, -16661 }, { -1409, -29497, 5287 }, { -1220, -10991, 27887 }, { -3615, -29767, -939 }, { 7045, -10745, 27109 }, { -16783, 4009, -16488 }, { 16385, -10577, 16381 }, { -16881, -15560, -15828 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18992, -16755, 16081 }, { 816, -22818, -19460 }, { -22737, -15189, 12342 }, { -3313, -25047, -16176 }, { -1409, -29420, 5697 }, { -1223, -11443, 27705 }, { -3570, -29776, -817 }, { 7002, -11037, 27003 }, { -16783, 4009, -16488 }, { 16385, -10180, 16381 }, { -16960, -15662, -15749 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19231, -16148, 16413 }, { 571, -23057, -19184 }, { -23187, -14435, 12410 }, { -2856, -25439, -15643 }, { -1409, -29455, 5516 }, { -1222, -11509, 27678 }, { -3581, -29767, -1059 }, { 7014, -11149, 26953 }, { -16783, 4009, -16488 }, { 16385, -9830, 16381 }, { -17050, -15752, -15659 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19427, -15642, 16671 }, { 372, -23270, -18931 }, { -23571, -13807, 12401 }, { -2465, -25776, -15150 }, { -1409, -29553, 4962 }, { -1221, -11320, 27756 }, { -3655, -29728, -1695 }, { 7080, -11066, 26971 }, { -16783, 4009, -16488 }, { 16385, -9550, 16381 }, { -17143, -15823, -15566 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19562, -15281, 16847 }, { 235, -23440, -18722 }, { -23833, -13385, 12362 }, { -2197, -26007, -14792 }, { -1412, -29687, 4087 }, { -1219, -10936, 27909 }, { -3795, -29626, -2815 }, { 7201, -10787, 27052 }, { -16783, 4009, -16488 }, { 16384, -9365, 16381 }, { -17220, -15871, -15490 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19628, -15105, 16929 }, { 168, -23545, -18590 }, { -23931, -13229, 12341 }, { -2101, -26092, -14656 }, { -1415, -29819, 2969 }, { -1218, -10403, 28112 }, { -3972, -29425, -4287 }, { 7355, -10388, 27166 }, { -16783, 4009, -16488 }, { 16384, -9298, 16381 }, { -17250, -15888, -15459 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19617, -15133, 16917 }, { 178, -23589, -18534 }, { -23833, -13385, 12362 }, { -2197, -26007, -14792 }, { -1415, -29919, 1691 }, { -1215, -9780, 28335 }, { -4157, -29108, -5955 }, { 7519, -9947, 27286 }, { -16783, 4009, -16488 }, { 16384, -9365, 16381 }, { -17220, -15871, -15490 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19545, -15328, 16824 }, { 253, -23590, -18532 }, { -23571, -13807, 12401 }, { -2465, -25776, -15150 }, { -1415, -29965, 333 }, { -1215, -9098, 28561 }, { -4331, -28676, -7676 }, { 7668, -9512, 27399 }, { -16783, 4009, -16488 }, { 16385, -9550, 16381 }, { -17143, -15823, -15566 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19420, -15657, 16664 }, { 378, -23556, -18574 }, { -23187, -14435, 12410 }, { -2856, -25439, -15643 }, { -1415, -29947, -1083 }, { -1214, -8383, 28779 }, { -4484, -28151, -9351 }, { 7805, -9114, 27496 }, { -16783, 4009, -16488 }, { 16385, -9830, 16381 }, { -17050, -15752, -15659 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19258, -16084, 16446 }, { 544, -23499, -18642 }, { -22737, -15189, 12342 }, { -3313, -25047, -16176 }, { -1415, -29866, -2454 }, { -1217, -7660, 28980 }, { -4612, -27598, -10819 }, { 7917, -8747, 27583 }, { -16783, 4009, -16488 }, { 16385, -10180, 16381 }, { -16960, -15662, -15749 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 19067, -16572, 16180 }, { 740, -23429, -18722 }, { -22290, -15989, 12145 }, { -3771, -24662, -16661 }, { -1412, -29738, -3694 }, { -1217, -6957, 29157 }, { -4709, -27117, -11936 }, { 8000, -8393, 27669 }, { -16783, 4009, -16488 }, { 16385, -10577, 16381 }, { -16881, -15560, -15828 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18860, -17091, 15880 }, { 949, -23356, -18804 }, { -21933, -16735, 11786 }, { -4132, -24357, -17019 }, { -1409, -29591, -4732 }, { -1222, -6296, 29307 }, { -4774, -26821, -12563 }, { 8057, -8024, 27761 }, { -16783, 4009, -16488 }, { 16385, -10999, 16381 }, { -16816, -15450, -15893 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18651, -17606, 15562 }, { 1162, -23286, -18879 }, { -21773, -17318, 11226 }, { -4294, -24218, -17178 }, { -1403, -29467, -5451 }, { -1224, -5699, 29428 }, { -4774, -26978, -12223 }, { 8057, -7652, 27866 }, { -16783, 4009, -16488 }, { 16385, -11420, 16380 }, { -16765, -15342, -15944 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18452, -18085, 15246 }, { 1366, -23226, -18938 }, { -21927, -17621, 10427 }, { -4138, -24335, -17049 }, { -1400, -29391, -5846 }, { -1226, -5186, 29523 }, { -4703, -27575, -10841 }, { 7995, -7403, 27951 }, { -16783, 4009, -16488 }, { 16386, -11817, 16380 }, { -16726, -15240, -15983 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18273, -18505, 14956 }, { 1545, -23176, -18987 }, { -22459, -17564, 9332 }, { -3598, -24770, -16537 }, { -1400, -29361, -5998 }, { -1230, -4759, 29595 }, { -4573, -28286, -8887 }, { 7882, -7431, 27976 }, { -16783, 4009, -16488 }, { 16386, -12167, 16380 }, { -16696, -15150, -16012 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18131, -18834, 14716 }, { 1689, -23142, -19016 }, { -23274, -17178, 7952 }, { -2768, -25465, -15616 }, { -1397, -29363, -5987 }, { -1229, -4435, 29645 }, { -4402, -28878, -6835 }, { 7734, -7767, 27926 }, { -16783, 4009, -16488 }, { 16386, -12447, 16380 }, { -16675, -15077, -16033 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 18035, -19052, 14553 }, { 1788, -23121, -19032 }, { -24034, -16697, 6601 }, { -1993, -26154, -14561 }, { -1397, -29381, -5900 }, { -1229, -4236, 29674 }, { -4237, -29250, -5148 }, { 7589, -8240, 27830 }, { -16783, 4009, -16488 }, { 16386, -12632, 16379 }, { -16663, -15030, -16045 }, { 0, 0, 0 }, { 0, 0, 0 } },
+};
+static const Vec3s sGdfClipHorseIdle[80][13] = {
+    { { 21540, -17589, 11254 }, { -1777, -25475, -15743 }, { -23053, -17209, 8510 }, { -3231, -26502, -13683 }, { -365, -26663, 13746 }, { -10514, -12791, 25017 }, { 411, -26673, 13725 }, { 10524, -12862, 24976 }, { -16783, 4009, -16488 }, { 16383, -770, 16382 }, { 16603, -13645, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21542, -17580, 11265 }, { -1779, -25476, -15741 }, { -23058, -17197, 8518 }, { -3225, -26505, -13679 }, { -365, -26666, 13741 }, { -10515, -12793, 25015 }, { 406, -26678, 13715 }, { 10529, -12853, 24979 }, { -16783, 4009, -16488 }, { 16383, -772, 16382 }, { 16603, -13641, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21548, -17558, 11287 }, { -1784, -25476, -15741 }, { -23071, -17171, 8536 }, { -3213, -26508, -13675 }, { -362, -26670, 13733 }, { -10517, -12793, 25015 }, { 391, -26689, 13695 }, { 10545, -12822, 24988 }, { -16783, 4009, -16488 }, { 16383, -776, 16382 }, { 16602, -13638, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21556, -17526, 11321 }, { -1791, -25476, -15740 }, { -23088, -17135, 8564 }, { -3195, -26514, -13668 }, { -360, -26676, 13721 }, { -10519, -12796, 25012 }, { 365, -26706, 13662 }, { 10564, -12776, 25004 }, { -16783, 4009, -16488 }, { 16383, -782, 16382 }, { 16602, -13636, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21566, -17485, 11366 }, { -1803, -25477, -15738 }, { -23112, -17086, 8598 }, { -3172, -26522, -13657 }, { -354, -26685, 13703 }, { -10522, -12800, 25009 }, { 334, -26729, 13618 }, { 10593, -12714, 25023 }, { -16783, 4009, -16488 }, { 16383, -790, 16382 }, { 16602, -13636, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21578, -17435, 11419 }, { -1815, -25478, -15735 }, { -23139, -17026, 8642 }, { -3142, -26534, -13642 }, { -351, -26695, 13685 }, { -10529, -12800, 25006 }, { 293, -26755, 13567 }, { 10628, -12634, 25049 }, { -16783, 4009, -16488 }, { 16383, -799, 16382 }, { 16602, -13636, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21592, -17377, 11481 }, { -1830, -25479, -15732 }, { -23172, -16957, 8691 }, { -3109, -26545, -13627 }, { -342, -26708, 13659 }, { -10533, -12804, 25002 }, { 247, -26787, 13506 }, { 10667, -12545, 25076 }, { -16783, 4009, -16488 }, { 16383, -810, 16382 }, { 16602, -13637, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21608, -17311, 11550 }, { -1843, -25480, -15729 }, { -23209, -16879, 8745 }, { -3073, -26558, -13611 }, { -337, -26722, 13631 }, { -10541, -12805, 24999 }, { 196, -26822, 13437 }, { 10713, -12442, 25108 }, { -16783, 4009, -16488 }, { 16383, -822, 16382 }, { 16602, -13640, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21624, -17240, 11627 }, { -1863, -25481, -15725 }, { -23247, -16794, 8806 }, { -3033, -26574, -13587 }, { -325, -26737, 13603 }, { -10548, -12800, 24998 }, { 141, -26858, 13365 }, { 10763, -12328, 25143 }, { -16783, 4009, -16488 }, { 16383, -834, 16382 }, { 16603, -13642, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21642, -17162, 11709 }, { -1881, -25483, -15719 }, { -23289, -16702, 8870 }, { -2990, -26591, -13564 }, { -314, -26754, 13570 }, { -10558, -12794, 24997 }, { 81, -26897, 13288 }, { 10817, -12205, 25180 }, { -16783, 4009, -16488 }, { 16383, -847, 16382 }, { 16603, -13644, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21660, -17080, 11795 }, { -1899, -25485, -15714 }, { -23334, -16604, 8936 }, { -2945, -26607, -13542 }, { -302, -26772, 13534 }, { -10571, -12786, 24995 }, { 17, -26935, 13210 }, { 10872, -12072, 25221 }, { -16783, 4009, -16488 }, { 16383, -860, 16382 }, { 16603, -13647, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21680, -16992, 11885 }, { -1917, -25487, -15708 }, { -23381, -16499, 9007 }, { -2901, -26627, -13513 }, { -285, -26790, 13498 }, { -10583, -12770, 24998 }, { -49, -26975, 13127 }, { 10929, -11934, 25261 }, { -16783, 4009, -16488 }, { 16383, -873, 16382 }, { 16603, -13649, 16214 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21698, -16903, 11980 }, { -1937, -25490, -15701 }, { -23428, -16393, 9078 }, { -2849, -26646, -13486 }, { -267, -26809, 13462 }, { -10600, -12747, 25003 }, { -118, -27014, 13047 }, { 10989, -11788, 25304 }, { -16783, 4009, -16488 }, { 16383, -885, 16382 }, { 16603, -13649, 16214 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21717, -16810, 12074 }, { -1956, -25492, -15695 }, { -23476, -16283, 9152 }, { -2801, -26667, -13455 }, { -247, -26829, 13421 }, { -10617, -12721, 25009 }, { -187, -27052, 12967 }, { 11048, -11638, 25348 }, { -16783, 4009, -16488 }, { 16383, -897, 16382 }, { 16603, -13650, 16214 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21735, -16717, 12171 }, { -1975, -25494, -15689 }, { -23524, -16172, 9225 }, { -2751, -26687, -13425 }, { -224, -26849, 13383 }, { -10636, -12686, 25018 }, { -256, -27089, 12889 }, { 11108, -11483, 25392 }, { -16783, 4009, -16488 }, { 16383, -908, 16382 }, { 16603, -13650, 16214 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21755, -16620, 12267 }, { -1992, -25498, -15681 }, { -23572, -16059, 9298 }, { -2704, -26708, -13393 }, { -201, -26869, 13341 }, { -10659, -12644, 25030 }, { -325, -27125, 12810 }, { 11169, -11327, 25435 }, { -16783, 4009, -16488 }, { 16383, -918, 16382 }, { 16603, -13648, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21773, -16525, 12364 }, { -2014, -25502, -15672 }, { -23620, -15946, 9370 }, { -2652, -26729, -13361 }, { -170, -26890, 13300 }, { -10684, -12587, 25048 }, { -394, -27159, 12737 }, { 11228, -11169, 25479 }, { -16783, 4009, -16488 }, { 16383, -927, 16382 }, { 16603, -13645, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21791, -16430, 12459 }, { -2031, -25505, -15664 }, { -23668, -15833, 9441 }, { -2606, -26751, -13327 }, { -135, -26913, 13254 }, { -10717, -12515, 25070 }, { -460, -27190, 12669 }, { 11286, -11010, 25522 }, { -16783, 4009, -16488 }, { 16383, -934, 16382 }, { 16603, -13641, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21807, -16338, 12552 }, { -2047, -25509, -15656 }, { -23714, -15724, 9509 }, { -2559, -26771, -13294 }, { -95, -26935, 13210 }, { -10751, -12425, 25101 }, { -523, -27217, 12609 }, { 11344, -10850, 25565 }, { -16783, 4009, -16488 }, { 16383, -939, 16382 }, { 16602, -13634, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21822, -16247, 12642 }, { -2064, -25513, -15646 }, { -23758, -15617, 9575 }, { -2514, -26793, -13259 }, { -52, -26956, 13166 }, { -10787, -12331, 25132 }, { -587, -27242, 12551 }, { 11399, -10693, 25607 }, { -16783, 4009, -16488 }, { 16383, -942, 16382 }, { 16602, -13626, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21836, -16160, 12729 }, { -2079, -25516, -15640 }, { -23800, -15514, 9637 }, { -2471, -26812, -13229 }, { -9, -26978, 13122 }, { -10826, -12229, 25164 }, { -647, -27264, 12500 }, { 11452, -10537, 25648 }, { -16783, 4009, -16488 }, { 16383, -944, 16382 }, { 16601, -13617, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21850, -16076, 12811 }, { -2093, -25521, -15631 }, { -23840, -15415, 9697 }, { -2431, -26833, -13194 }, { 37, -26999, 13078 }, { -10865, -12125, 25198 }, { -707, -27287, 12448 }, { 11503, -10383, 25688 }, { -16783, 4009, -16488 }, { 16383, -946, 16382 }, { 16600, -13608, 16217 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21864, -15997, 12887 }, { -2106, -25526, -15621 }, { -23877, -15323, 9752 }, { -2394, -26850, -13165 }, { 81, -27019, 13037 }, { -10905, -12018, 25232 }, { -765, -27306, 12402 }, { 11554, -10229, 25727 }, { -16783, 4009, -16488 }, { 16383, -947, 16382 }, { 16600, -13598, 16217 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21874, -15926, 12958 }, { -2118, -25529, -15613 }, { -23910, -15239, 9802 }, { -2357, -26867, -13139 }, { 124, -27039, 12995 }, { -10944, -11915, 25264 }, { -820, -27326, 12355 }, { 11605, -10081, 25762 }, { -16783, 4009, -16488 }, { 16383, -949, 16382 }, { 16599, -13589, 16218 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21883, -15860, 13021 }, { -2127, -25533, -15605 }, { -23941, -15161, 9847 }, { -2328, -26882, -13112 }, { 164, -27057, 12956 }, { -10978, -11819, 25294 }, { -874, -27343, 12312 }, { 11651, -9936, 25798 }, { -16783, 4009, -16488 }, { 16383, -950, 16382 }, { 16599, -13580, 16219 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21893, -15802, 13076 }, { -2135, -25535, -15602 }, { -23967, -15094, 9888 }, { -2301, -26896, -13089 }, { 201, -27071, 12928 }, { -11008, -11731, 25322 }, { -929, -27359, 12272 }, { 11697, -9793, 25832 }, { -16783, 4009, -16488 }, { 16383, -950, 16382 }, { 16598, -13570, 16219 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21899, -15754, 13124 }, { -2143, -25539, -15595 }, { -23990, -15036, 9920 }, { -2277, -26907, -13071 }, { 230, -27084, 12899 }, { -11034, -11660, 25344 }, { -978, -27374, 12235 }, { 11740, -9656, 25864 }, { -16783, 4009, -16488 }, { 16383, -951, 16382 }, { 16598, -13561, 16220 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21905, -15713, 13163 }, { -2148, -25542, -15589 }, { -24009, -14989, 9947 }, { -2259, -26917, -13053 }, { 253, -27094, 12878 }, { -11055, -11603, 25361 }, { -1024, -27388, 12200 }, { 11782, -9523, 25894 }, { -16783, 4009, -16488 }, { 16383, -951, 16382 }, { 16597, -13552, 16220 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21909, -15684, 13192 }, { -2153, -25543, -15587 }, { -24022, -14953, 9966 }, { -2246, -26923, -13042 }, { 267, -27100, 12865 }, { -11067, -11568, 25371 }, { -1070, -27401, 12168 }, { 11821, -9401, 25921 }, { -16783, 4009, -16488 }, { 16383, -951, 16382 }, { 16597, -13543, 16221 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21913, -15665, 13207 }, { -2155, -25543, -15586 }, { -24031, -14931, 9979 }, { -2237, -26928, -13034 }, { 273, -27101, 12863 }, { -11072, -11552, 25377 }, { -1110, -27412, 12138 }, { 11858, -9282, 25947 }, { -16783, 4009, -16488 }, { 16383, -951, 16382 }, { 16596, -13535, 16221 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21913, -15659, 13214 }, { -2156, -25544, -15584 }, { -24033, -14925, 9983 }, { -2234, -26929, -13032 }, { 265, -27098, 12870 }, { -11062, -11578, 25369 }, { -1150, -27422, 12112 }, { 11890, -9173, 25971 }, { -16783, 4009, -16488 }, { 16383, -951, 16382 }, { 16596, -13528, 16221 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21913, -15665, 13207 }, { -2155, -25543, -15586 }, { -24031, -14931, 9979 }, { -2237, -26928, -13034 }, { 236, -27088, 12891 }, { -11042, -11644, 25347 }, { -1185, -27432, 12087 }, { 11921, -9073, 25992 }, { -16783, 4009, -16488 }, { 16383, -951, 16382 }, { 16595, -13521, 16222 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21909, -15685, 13190 }, { -2151, -25542, -15588 }, { -24022, -14953, 9966 }, { -2246, -26923, -13042 }, { 198, -27071, 12928 }, { -11005, -11740, 25319 }, { -1216, -27439, 12068 }, { 11950, -8981, 26010 }, { -16783, 4009, -16488 }, { 16383, -950, 16382 }, { 16595, -13514, 16222 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21905, -15715, 13161 }, { -2148, -25540, -15591 }, { -24009, -14989, 9945 }, { -2262, -26916, -13054 }, { 147, -27049, 12975 }, { -10962, -11861, 25281 }, { -1245, -27444, 12052 }, { 11973, -8900, 26028 }, { -16783, 4009, -16488 }, { 16383, -949, 16382 }, { 16595, -13507, 16223 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21899, -15755, 13123 }, { -2143, -25539, -15594 }, { -23990, -15037, 9919 }, { -2278, -26907, -13070 }, { 89, -27024, 13026 }, { -10914, -11997, 25238 }, { -1268, -27449, 12039 }, { 11994, -8828, 26042 }, { -16783, 4009, -16488 }, { 16383, -948, 16382 }, { 16594, -13501, 16223 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21891, -15806, 13074 }, { -2135, -25536, -15600 }, { -23967, -15095, 9885 }, { -2302, -26895, -13090 }, { 29, -26997, 13083 }, { -10860, -12143, 25192 }, { -1288, -27453, 12028 }, { 12011, -8768, 26055 }, { -16783, 4009, -16488 }, { 16383, -947, 16382 }, { 16594, -13496, 16223 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21883, -15864, 13017 }, { -2124, -25532, -15608 }, { -23939, -15166, 9844 }, { -2330, -26881, -13115 }, { -32, -26970, 13138 }, { -10809, -12285, 25144 }, { -1303, -27456, 12020 }, { 12026, -8720, 26064 }, { -16783, 4009, -16488 }, { 16383, -946, 16382 }, { 16594, -13492, 16223 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21874, -15931, 12952 }, { -2115, -25529, -15614 }, { -23908, -15245, 9798 }, { -2361, -26865, -13142 }, { -86, -26942, 13195 }, { -10759, -12415, 25102 }, { -1314, -27457, 12017 }, { 12035, -8684, 26072 }, { -16783, 4009, -16488 }, { 16383, -944, 16382 }, { 16593, -13488, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21862, -16005, 12880 }, { -2103, -25525, -15621 }, { -23873, -15331, 9748 }, { -2398, -26849, -13168 }, { -135, -26921, 13238 }, { -10717, -12530, 25063 }, { -1320, -27458, 12014 }, { 12041, -8665, 26076 }, { -16783, 4009, -16488 }, { 16383, -943, 16382 }, { 16593, -13485, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21850, -16084, 12802 }, { -2089, -25521, -15630 }, { -23835, -15426, 9692 }, { -2433, -26830, -13199 }, { -170, -26903, 13274 }, { -10684, -12611, 25036 }, { -1323, -27456, 12017 }, { 12040, -8661, 26078 }, { -16783, 4009, -16488 }, { 16383, -941, 16382 }, { 16593, -13483, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21836, -16169, 12718 }, { -2077, -25516, -15640 }, { -23795, -15525, 9632 }, { -2474, -26811, -13230 }, { -193, -26891, 13298 }, { -10665, -12660, 25020 }, { -1317, -27455, 12019 }, { 12038, -8669, 26075 }, { -16783, 4009, -16488 }, { 16383, -940, 16382 }, { 16593, -13482, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21820, -16257, 12632 }, { -2063, -25513, -15647 }, { -23753, -15630, 9567 }, { -2519, -26790, -13265 }, { -204, -26883, 13313 }, { -10654, -12684, 25012 }, { -1308, -27451, 12030 }, { 12030, -8691, 26072 }, { -16783, 4009, -16488 }, { 16383, -938, 16382 }, { 16593, -13482, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21805, -16349, 12541 }, { -2044, -25510, -15654 }, { -23707, -15739, 9501 }, { -2564, -26770, -13296 }, { -210, -26881, 13318 }, { -10652, -12693, 25009 }, { -1297, -27447, 12041 }, { 12019, -8724, 26066 }, { -16783, 4009, -16488 }, { 16383, -936, 16382 }, { 16593, -13482, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21787, -16444, 12447 }, { -2029, -25505, -15665 }, { -23661, -15850, 9430 }, { -2613, -26747, -13332 }, { -207, -26880, 13321 }, { -10652, -12686, 25012 }, { -1280, -27441, 12057 }, { 12004, -8769, 26057 }, { -16783, 4009, -16488 }, { 16383, -934, 16382 }, { 16593, -13483, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21769, -16541, 12349 }, { -2010, -25500, -15676 }, { -23613, -15963, 9359 }, { -2661, -26727, -13364 }, { -204, -26878, 13323 }, { -10656, -12670, 25018 }, { -1259, -27432, 12078 }, { 11986, -8822, 26048 }, { -16783, 4009, -16488 }, { 16383, -931, 16382 }, { 16593, -13484, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21751, -16636, 12252 }, { -1991, -25498, -15680 }, { -23565, -16077, 9285 }, { -2711, -26705, -13398 }, { -198, -26880, 13321 }, { -10661, -12654, 25024 }, { -1234, -27425, 12097 }, { 11966, -8890, 26034 }, { -16783, 4009, -16488 }, { 16383, -929, 16382 }, { 16593, -13487, 16224 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21733, -16732, 12153 }, { -1971, -25494, -15690 }, { -23515, -16192, 9212 }, { -2759, -26684, -13430 }, { -193, -26880, 13321 }, { -10662, -12643, 25029 }, { -1205, -27417, 12119 }, { 11942, -8969, 26018 }, { -16783, 4009, -16488 }, { 16383, -927, 16382 }, { 16594, -13491, 16223 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21714, -16828, 12056 }, { -1951, -25491, -15697 }, { -23467, -16304, 9137 }, { -2812, -26663, -13461 }, { -193, -26877, 13326 }, { -10662, -12638, 25032 }, { -1173, -27405, 12148 }, { 11913, -9051, 26003 }, { -16783, 4009, -16488 }, { 16383, -924, 16382 }, { 16594, -13494, 16223 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21694, -16921, 11961 }, { -1932, -25489, -15703 }, { -23419, -16414, 9063 }, { -2859, -26642, -13492 }, { -196, -26875, 13331 }, { -10660, -12643, 25030 }, { -1139, -27395, 12175 }, { 11882, -9149, 25983 }, { -16783, 4009, -16488 }, { 16383, -922, 16382 }, { 16594, -13499, 16223 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21676, -17011, 11866 }, { -1912, -25486, -15709 }, { -23370, -16522, 8993 }, { -2909, -26623, -13519 }, { -198, -26869, 13341 }, { -10658, -12642, 25032 }, { -1101, -27382, 12207 }, { 11849, -9251, 25962 }, { -16783, 4009, -16488 }, { 16383, -919, 16382 }, { 16594, -13504, 16223 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21656, -17098, 11776 }, { -1894, -25484, -15716 }, { -23323, -16626, 8922 }, { -2956, -26604, -13546 }, { -201, -26867, 13347 }, { -10655, -12647, 25031 }, { -1061, -27369, 12239 }, { 11814, -9362, 25938 }, { -16783, 4009, -16488 }, { 16383, -917, 16382 }, { 16595, -13510, 16222 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21638, -17181, 11688 }, { -1875, -25482, -15720 }, { -23279, -16723, 8854 }, { -3000, -26587, -13570 }, { -204, -26863, 13354 }, { -10653, -12649, 25031 }, { -1018, -27354, 12276 }, { 11774, -9478, 25914 }, { -16783, 4009, -16488 }, { 16383, -914, 16382 }, { 16595, -13516, 16222 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21620, -17258, 11608 }, { -1856, -25481, -15725 }, { -23238, -16815, 8790 }, { -3043, -26570, -13593 }, { -210, -26859, 13362 }, { -10653, -12650, 25030 }, { -972, -27339, 12314 }, { 11735, -9603, 25886 }, { -16783, 4009, -16488 }, { 16383, -911, 16382 }, { 16595, -13522, 16222 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21604, -17328, 11533 }, { -1840, -25479, -15730 }, { -23198, -16901, 8732 }, { -3082, -26555, -13614 }, { -213, -26855, 13370 }, { -10649, -12654, 25029 }, { -923, -27322, 12356 }, { 11693, -9730, 25857 }, { -16783, 4009, -16488 }, { 16383, -908, 16382 }, { 16596, -13528, 16221 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21588, -17394, 11464 }, { -1825, -25477, -15735 }, { -23163, -16976, 8678 }, { -3121, -26542, -13630 }, { -216, -26853, 13375 }, { -10647, -12659, 25028 }, { -874, -27305, 12396 }, { 11648, -9864, 25827 }, { -16783, 4009, -16488 }, { 16383, -906, 16382 }, { 16596, -13536, 16221 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21574, -17451, 11403 }, { -1813, -25477, -15736 }, { -23132, -17043, 8628 }, { -3150, -26530, -13648 }, { -219, -26849, 13383 }, { -10644, -12661, 25028 }, { -820, -27286, 12441 }, { 11604, -10002, 25793 }, { -16783, 4009, -16488 }, { 16383, -903, 16382 }, { 16597, -13544, 16221 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21562, -17498, 11353 }, { -1799, -25478, -15737 }, { -23104, -17101, 8587 }, { -3178, -26520, -13660 }, { -221, -26844, 13393 }, { -10642, -12660, 25029 }, { -765, -27267, 12486 }, { 11556, -10145, 25759 }, { -16783, 4009, -16488 }, { 16383, -900, 16382 }, { 16597, -13551, 16220 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21554, -17536, 11310 }, { -1788, -25477, -15739 }, { -23082, -17147, 8555 }, { -3201, -26513, -13669 }, { -224, -26840, 13401 }, { -10639, -12665, 25029 }, { -710, -27246, 12536 }, { 11506, -10288, 25725 }, { -16783, 4009, -16488 }, { 16383, -897, 16382 }, { 16598, -13559, 16220 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21546, -17565, 11279 }, { -1782, -25476, -15742 }, { -23066, -17182, 8529 }, { -3216, -26506, -13678 }, { -227, -26836, 13408 }, { -10635, -12666, 25029 }, { -653, -27224, 12587 }, { 11457, -10435, 25687 }, { -16783, 4009, -16488 }, { 16383, -894, 16382 }, { 16598, -13567, 16219 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21542, -17583, 11260 }, { -1778, -25476, -15742 }, { -23057, -17202, 8514 }, { -3226, -26503, -13681 }, { -230, -26832, 13416 }, { -10632, -12668, 25030 }, { -595, -27202, 12637 }, { 11406, -10584, 25649 }, { -16783, 4009, -16488 }, { 16383, -891, 16382 }, { 16599, -13575, 16219 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -233, -26828, 13424 }, { -10629, -12673, 25029 }, { -535, -27179, 12689 }, { 11354, -10734, 25610 }, { -16783, 4009, -16488 }, { 16383, -888, 16382 }, { 16599, -13584, 16218 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -239, -26822, 13437 }, { -10625, -12676, 25028 }, { -475, -27153, 12747 }, { 11299, -10887, 25569 }, { -16783, 4009, -16488 }, { 16383, -884, 16382 }, { 16599, -13591, 16218 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -244, -26814, 13452 }, { -10620, -12680, 25028 }, { -411, -27125, 12810 }, { 11247, -11037, 25528 }, { -16783, 4009, -16488 }, { 16383, -878, 16382 }, { 16600, -13596, 16218 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -250, -26806, 13467 }, { -10613, -12689, 25027 }, { -348, -27096, 12873 }, { 11191, -11189, 25486 }, { -16783, 4009, -16488 }, { 16383, -872, 16382 }, { 16600, -13602, 16217 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -259, -26797, 13485 }, { -10608, -12695, 25026 }, { -285, -27065, 12938 }, { 11136, -11339, 25445 }, { -16783, 4009, -16488 }, { 16383, -866, 16382 }, { 16600, -13607, 16217 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -267, -26788, 13503 }, { -10602, -12703, 25024 }, { -221, -27035, 13003 }, { 11079, -11490, 25401 }, { -16783, 4009, -16488 }, { 16383, -859, 16382 }, { 16601, -13611, 16217 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -273, -26776, 13526 }, { -10591, -12710, 25026 }, { -158, -27001, 13073 }, { 11022, -11633, 25361 }, { -16783, 4009, -16488 }, { 16383, -851, 16382 }, { 16601, -13614, 16217 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -285, -26766, 13547 }, { -10587, -12717, 25024 }, { -95, -26969, 13140 }, { 10968, -11774, 25319 }, { -16783, 4009, -16488 }, { 16383, -843, 16382 }, { 16601, -13617, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -293, -26754, 13570 }, { -10579, -12723, 25024 }, { -35, -26935, 13210 }, { 10914, -11911, 25279 }, { -16783, 4009, -16488 }, { 16383, -835, 16382 }, { 16601, -13620, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -302, -26743, 13590 }, { -10571, -12734, 25022 }, { 26, -26903, 13275 }, { 10863, -12044, 25238 }, { -16783, 4009, -16488 }, { 16383, -827, 16382 }, { 16601, -13622, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -311, -26732, 13613 }, { -10564, -12740, 25022 }, { 83, -26870, 13342 }, { 10812, -12168, 25200 }, { -16783, 4009, -16488 }, { 16383, -819, 16382 }, { 16601, -13624, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -319, -26721, 13634 }, { -10555, -12747, 25022 }, { 138, -26839, 13403 }, { 10765, -12288, 25162 }, { -16783, 4009, -16488 }, { 16383, -811, 16382 }, { 16602, -13626, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -328, -26711, 13654 }, { -10548, -12756, 25021 }, { 190, -26809, 13462 }, { 10719, -12397, 25128 }, { -16783, 4009, -16488 }, { 16383, -804, 16382 }, { 16602, -13628, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -334, -26701, 13672 }, { -10540, -12765, 25019 }, { 239, -26780, 13519 }, { 10678, -12498, 25096 }, { -16783, 4009, -16488 }, { 16383, -797, 16382 }, { 16602, -13630, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -342, -26691, 13693 }, { -10535, -12768, 25020 }, { 282, -26754, 13570 }, { 10641, -12587, 25067 }, { -16783, 4009, -16488 }, { 16383, -790, 16382 }, { 16602, -13631, 16216 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -348, -26683, 13708 }, { -10529, -12775, 25019 }, { 319, -26730, 13616 }, { 10607, -12665, 25042 }, { -16783, 4009, -16488 }, { 16383, -784, 16382 }, { 16602, -13633, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -354, -26675, 13723 }, { -10523, -12778, 25020 }, { 351, -26710, 13654 }, { 10579, -12735, 25018 }, { -16783, 4009, -16488 }, { 16383, -779, 16382 }, { 16602, -13635, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -360, -26670, 13733 }, { -10519, -12784, 25018 }, { 377, -26694, 13685 }, { 10556, -12788, 25001 }, { -16783, 4009, -16488 }, { 16383, -775, 16382 }, { 16602, -13637, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -362, -26666, 13741 }, { -10516, -12789, 25017 }, { 397, -26682, 13708 }, { 10538, -12828, 24988 }, { -16783, 4009, -16488 }, { 16383, -772, 16382 }, { 16602, -13640, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 21540, -17590, 11252 }, { -1776, -25476, -15742 }, { -23053, -17210, 8508 }, { -3231, -26500, -13686 }, { -365, -26663, 13746 }, { -10514, -12791, 25017 }, { 408, -26674, 13723 }, { 10528, -12853, 24979 }, { -16783, 4009, -16488 }, { 16383, -770, 16382 }, { 16603, -13643, 16215 }, { 0, 0, 0 }, { 0, 0, 0 } },
+};
 
 static s32 BossGanon_Player_GetSeat(PlayState* play, Vec3f* seat) {
-    // Play as Ganondorf (2S2H): not ported yet
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
     return 0;
 }
 
+static f32 sGdfRideIdleW = 0.0f;     // (riding: how far into the horseback idle he is, standing)
+static f32 sGdfRideIdleFrame = 0.0f;
+
 void BossGanon_Player_Ride(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    static Vec3s sRideA[GDF_YOUNG_WALK_JOINTS];
+    static Vec3s sRideB[GDF_YOUNG_WALK_JOINTS];
+    static Vec3s sRide[GDF_YOUNG_WALK_JOINTS];
+    Player* player = GET_PLAYER(play);
+    Vec3s* joints = this->skelAnime.jointTable;
+    Actor* horse = (gGdfIntroCs.active && (gGdfIntroCs.horse != NULL)) ? gGdfIntroCs.horse : player->rideActor;
+    Vec3f seat;
+    f32 speed = (horse != NULL) ? fabsf(horse->speed) : 0.0f;
+    s32 frameA;
+    s32 frameB;
+    s32 b;
+
+    if (!BossGanon_Player_GetSeat(play, &seat)) {
+        BossGanon_Player_SetupFloat(this, play);
+        return;
+    }
+
+    SkelAnime_Update(&this->skelAnime);
+    this->playerWalkWeight = 0.0f;
+
+    sCape->backPush = -2.0f;
+    sCape->backSwayMagnitude = 0.25f + (speed * 0.08f);
+    sCape->sideSwayMagnitude = -1.0f;
+    sCape->minDist = 0.0f;
+
+    // The ride cycle runs with the horse's speed: slowed right down at a walk, as the cutscene's at a gallop
+    this->playerRideFrame += GdfTune("horse.ride_rate_base", 0.35f) + (speed * GdfTune("horse.ride_rate", 0.12f));
+    while (this->playerRideFrame >= GDF_RIDE_CYCLE_FRAMES) {
+        this->playerRideFrame -= GDF_RIDE_CYCLE_FRAMES;
+    }
+    frameA = (s32)this->playerRideFrame;
+    frameB = (frameA + 1) % (s32)GDF_RIDE_CYCLE_FRAMES;
+    SkelAnime_GetFrameData((AnimationHeader*)gYoungGanondorfHorsebackRideAnim, frameA, GDF_YOUNG_WALK_JOINTS, sRideA);
+    SkelAnime_GetFrameData((AnimationHeader*)gYoungGanondorfHorsebackRideAnim, frameB, GDF_YOUNG_WALK_JOINTS, sRideB);
+    SkelAnime_InterpFrameTable(GDF_YOUNG_WALK_JOINTS, sRide, sRideA, sRideB, this->playerRideFrame - frameA);
+
+    // Standing still: the cutscene's horseback idle, blended in as the horse stops (and out as it moves off)
+    Math_StepToF(&sGdfRideIdleW, (speed < GdfTune("horse.idle_below", 0.6f)) ? 1.0f : 0.0f, 0.06f);
+    sGdfRideIdleFrame += 1.0f;
+    if (sGdfRideIdleFrame >= 80.0f) {
+        sGdfRideIdleFrame -= 80.0f;
+    }
+    if (sGdfRideIdleW > 0.0f) {
+        static Vec3s sIdleA[GDF_YOUNG_WALK_JOINTS];
+        static Vec3s sIdleB[GDF_YOUNG_WALK_JOINTS];
+        static Vec3s sIdle[GDF_YOUNG_WALK_JOINTS];
+        s32 ia = (s32)sGdfRideIdleFrame;
+
+        SkelAnime_GetFrameData((AnimationHeader*)gYoungGanondorfHorsebackIdleAnim, ia, GDF_YOUNG_WALK_JOINTS, sIdleA);
+        SkelAnime_GetFrameData((AnimationHeader*)gYoungGanondorfHorsebackIdleAnim, (ia + 1) % 80, GDF_YOUNG_WALK_JOINTS,
+                               sIdleB);
+        SkelAnime_InterpFrameTable(GDF_YOUNG_WALK_JOINTS, sIdle, sIdleA, sIdleB, sGdfRideIdleFrame - ia);
+        SkelAnime_InterpFrameTable(GDF_YOUNG_WALK_JOINTS, sRide, sRide, sIdle, sGdfRideIdleW);
+    }
+
+    // Straddling legs (pelvis and legs from the ride; his own feet)
+    for (b = 18; b < GDF_LIMB_COUNT_PLAYER; b++) {
+        s8 y = sGdfBossToYoungLimb[b];
+
+        if (y >= 0) {
+            joints[1 + b] = sRide[1 + y];
+        }
+    }
+    // Upright, facing forward
+    joints[1] = (Vec3s){ 0, 0, 0 };
+
+    if (GdfTune("horse.full_body", 1.0f) != 0.0f) {
+        // His whole body as in the cutscene: torso, head and arms on the reins from young Ganondorf's own horseback
+        // ride (at every gait, slowed at a walk) and idle (standing), turned onto his skeleton
+        // (sGdfClipHorseRide/Idle); his legs as before, straight from the ride (their straddle fits the saddle)
+        s8 keepArm = sGdfClipKeepArm;
+        f32 body = GdfTune("horse.body", 1.0f);
+
+        sGdfClipKeepArm = -1;
+        BossGanon_Player_ApplyClip(this, sGdfClipHorseRide, 24, this->playerRideFrame, true, 1.0f, body);
+        BossGanon_Player_ApplyClip(this, sGdfClipHorseIdle, 80, sGdfRideIdleFrame, true, sGdfRideIdleW, body);
+        sGdfClipKeepArm = keepArm;
+        for (b = 18; b < GDF_LIMB_COUNT_PLAYER; b++) {
+            s8 y = sGdfBossToYoungLimb[b];
+
+            if (y >= 0) {
+                joints[1 + b] = sRide[1 + y];
+            }
+        }
+        return;
+    }
+
+    // Fists forward on the reins
+    BossGanon_Player_BlendArm(this, GDF_LEFT_ARM_LIMB, sGdfReinsPoses[0], 1.0f);
+    BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, sGdfReinsPoses[1], 1.0f);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -7379,56 +12675,984 @@ void BossGanon_Player_Ride(BossGanon* this, PlayState* play) {
 
 // Arm poses solved offline with inverse kinematics on his skeleton: fists on the ladder high above his head and at
 // chest height, and both fists raised together over his head holding an item
-// clang-format off
 static const Vec3s sGdfClimbPoses[4][3] = {
-    { { -6994, -3513, 7468 }, { 2852, -12664, -4315 }, { 4392, -9851, 1201 } },     // left arm, high
+    { { -6994, -3513, 7468 }, { 2852, -12664, -4315 }, { 4392, -9851, 1201 } }, // left arm, high
     { { -3521, 3968, -14824 }, { -2707, -7560, -24466 }, { -7238, -8633, -1420 } }, // left arm, low
-    { { -28322, 19201, 21828 }, { 834, 7723, -14672 }, { 5723, -5859, -6160 } },    // right arm, high
-    { { 32551, 25869, 21196 }, { -1118, 6437, -14874 }, { -1091, -2672, -4555 } },  // right arm, low
+    { { -28322, 19201, 21828 }, { 834, 7723, -14672 }, { 5723, -5859, -6160 } }, // right arm, high
+    { { 32551, 25869, 21196 }, { -1118, 6437, -14874 }, { -1091, -2672, -4555 } }, // right arm, low
 };
-// clang-format on
-// clang-format off
 static const Vec3s sGdfItemPoses[2][3] = {
     { { 11691, 27520, -16011 }, { 3178, -1419, -16117 }, { 7921, -1511, -7597 } }, // left arm
-    { { -28634, 15814, 19375 }, { 1338, 7492, -14082 }, { 8790, -4294, -8015 } },  // right arm
+    { { -28634, 15814, 19375 }, { 1338, 7492, -14082 }, { 8790, -4294, -8015 } }, // right arm
 };
-// clang-format on
+static u8 sGdfCsPoseCur = GDF_CSPOSE_NONE;
 
-void BossGanon_Player_Organ(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+static void BossGanon_Pg_RotY(f32 deg, GdfMat3 out) {
+    f32 a = deg * (M_PI / 180.0f);
+
+    out[0][0] = cosf(a);  out[0][1] = 0.0f; out[0][2] = sinf(a);
+    out[1][0] = 0.0f;     out[1][1] = 1.0f; out[1][2] = 0.0f;
+    out[2][0] = -sinf(a); out[2][1] = 0.0f; out[2][2] = cosf(a);
+}
+static void BossGanon_Player_ApplyIntroCs(BossGanon* this, PlayState* play) {
 }
 
-// Play as Ganondorf (2S2H): not ported yet
-static void BossGanon_Player_ReleaseOrganCam(BossGanon* this, PlayState* play) {
+void BossGanon_Player_DrawIntroProps(BossGanon* this, PlayState* play) {
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
 }
-static void BossGanon_Player_ApplyDoorDuck(BossGanon* this, PlayState* play) {
+
+// Hand over hand: each arm reaches up while the other pulls, the knee on the same side lifts with the reaching arm.
+// The cycle follows how far Link actually climbs.
+// Link's climbing off the top of a ladder or a wall: how far along he is (or -1, still climbing)
+static f32 BossGanon_Player_LadderTopProgress(PlayState* play) {
+    Player* player = GET_PLAYER(play);
+    void* anim = player->skelAnime.animation;
+
+    if ((anim == gPlayerAnim_link_normal_climb_upL) || (anim == gPlayerAnim_link_normal_climb_upR) ||
+        (anim == gPlayerAnim_link_normal_climb_upL) || (anim == gPlayerAnim_link_normal_climb_upR) ||
+        (anim == gPlayerAnim_link_normal_Fclimb_upL) || (anim == gPlayerAnim_link_normal_Fclimb_upR)) {
+        f32 end = player->skelAnime.endFrame;
+
+        return (end > 0.0f) ? CLAMP(player->skelAnime.curFrame / end, 0.0f, 1.0f) : 1.0f;
+    }
+    return -1.0f;
+}
+
+void BossGanon_Player_Climb(BossGanon* this, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+    f32 top;
+
+    if (!(player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER) || this->playerHidden) {
+        BossGanon_Player_SetupFloat(this, play);
+        return;
+    }
+
+    SkelAnime_Update(&this->skelAnime);
+    this->playerWalkWeight = 0.0f;
+    this->playerStandLegsWeight = 0.0f;
+    Math_ApproachZeroF(&this->playerGroundOffset, 1.0f, 4.0f);
+
+    sCape->backPush = -2.0f;
+    sCape->backSwayMagnitude = 0.25f;
+    sCape->sideSwayMagnitude = -1.0f;
+    sCape->minDist = 0.0f;
+
+    top = BossGanon_Player_LadderTopProgress(play);
+    if (top >= 0.0f) {
+        // Over the top: the last rung, a knee up onto it, and standing up, timed by Link's climb
+        BossGanon_Player_ApplyClip(this, sGdfClipLadderTop, ARRAY_COUNT(sGdfClipLadderTop),
+                                   top * (ARRAY_COUNT(sGdfClipLadderTop) - 1), false, 1.0f, 1.0f);
+        return;
+    }
+    // Hand over hand, as far as Link has climbed (a cycle every 25 units, as before)
+    this->playerClimbPhase += Math_Vec3f_DistXYZ(&player->actor.world.pos, &player->actor.prevPos) * 0.25f;
+    BossGanon_Player_ApplyClip(this, sGdfClipLadder, ARRAY_COUNT(sGdfClipLadder),
+                               this->playerClimbPhase * (ARRAY_COUNT(sGdfClipLadder) / (2.0f * M_PI)), true, 1.0f,
+                               1.0f); // (on a ladder he faces the way Link does, toward it)
+}
+
+// Ledges: while Link steps or pulls himself up onto a ledge (Link is already up there, his animation just shows him
+// climbing), Ganondorf plants both fists on the ledge above him, hauls himself up with a knee coming up onto it, and
+// steps forward onto the top, timed by Link's climbing animation.
+static Vec3f sGdfLedgeStart;
+static Vec3f sGdfLedgeTop;
+// Small and medium ledges (Link steps up them: his 100 and 150 step-ups) use Mixamo's "Braced Hang To Crouch", from
+// its frame 6 (hands on the edge, the pull starting) to its end (crouched on top), with his path up and forward
+// following its hips. High ledges (Link hangs from them first) keep the haul-up below.
+static const Vec3s sGdfClipLedge[29][13] = {
+    { { 25219, 15150, 5870 }, { -18051, -22133, 9181 }, { 1726, -20331, 21992 }, { 7482, -28570, -5268 }, { 28132, 6721, 7964 }, { -23100, 12396, 14585 }, { -28925, 7629, 2265 }, { 6450, 1061, 29279 }, { -15603, 1837, -17595 }, { 13971, -1298, 14658 }, { -15309, -12941, -17713 }, { -3224, -28116, 9954 }, { 3397, 28608, -8368 } },
+    { { 24477, 16047, 6586 }, { -16564, -23650, 8143 }, { 1229, -20363, 21997 }, { 7409, -27839, -8373 }, { 29868, 694, 2720 }, { -23438, 8555, 16657 }, { -29999, -188, 128 }, { 8869, 1607, 28614 }, { -15997, 2453, -17800 }, { 14044, -1599, 14810 }, { -14957, -11914, -17326 }, { -2378, -29560, 4533 }, { 1395, 29837, -2795 } },
+    { { 23754, 11309, 14417 }, { -16632, -24959, -676 }, { 1254, -19997, 22328 }, { 6250, -26835, -11866 }, { 28589, -6555, -6299 }, { -20300, 5637, 21357 }, { -28806, -7472, -3797 }, { 9330, 1306, 28482 }, { -16407, 3081, -18156 }, { 14143, -2099, 15002 }, { -15260, -10995, -16491 }, { -1343, -29970, 37 }, { -947, 29940, 1648 } },
+    { { 20861, 2688, 21391 }, { -14516, -24867, -8422 }, { 1993, -20359, 21944 }, { 4357, -26334, -13694 }, { 23341, -9247, -16423 }, { -13034, -2415, 26912 }, { -26023, -12161, -8657 }, { 8332, -2403, 28719 }, { -16987, 3706, -18421 }, { 14303, -2734, 15236 }, { -14953, -10070, -15968 }, { -597, -29883, -2581 }, { -2593, 29602, 4122 } },
+    { { 17693, -5444, 23608 }, { -11833, -25394, -10731 }, { 2982, -22202, 19954 }, { 2525, -26981, -12871 }, { 19842, -10416, -19945 }, { -7780, -11938, 26400 }, { -23239, -14187, -12596 }, { 7515, -8803, 27677 }, { -17712, 4334, -18586 }, { 14718, -3388, 15445 }, { -14684, -9190, -15455 }, { -491, -29864, -2808 }, { -2842, 29547, 4346 } },
+    { { 16191, -12206, 22110 }, { -10291, -26652, -9153 }, { 2878, -24058, 17690 }, { 1587, -27445, -12010 }, { 17999, -12695, -20369 }, { -4637, -17972, 23570 }, { -22450, -13981, -14161 }, { 8377, -15804, 24084 }, { -18532, 4998, -18700 }, { 15343, -4099, 15627 }, { -14885, -7979, -14615 }, { -549, -29936, -1873 }, { -2847, 29649, 3582 } },
+    { { 14452, -17695, 19443 }, { -8881, -27965, -6252 }, { 2948, -25455, 15600 }, { -6, -27702, -11514 }, { 15792, -15904, -19942 }, { -1631, -21732, 20617 }, { -23246, -13703, -13110 }, { 10255, -22057, 17559 }, { -19408, 5738, -18721 }, { 16159, -4962, 15769 }, { -14990, -6638, -13999 }, { -632, -29991, -372 }, { -2830, 29773, 2354 } },
+    { { 10933, -22813, 16126 }, { -5872, -29235, -3295 }, { 2631, -26925, 12965 }, { -1543, -27986, -10696 }, { 13547, -19322, -18524 }, { 1114, -24762, 16899 }, { -23666, -14825, -10960 }, { 10997, -26021, 10098 }, { -19907, 6525, -18746 }, { 17057, -5886, 15786 }, { -15319, -5573, -13436 }, { -708, -29963, 1303 }, { -2766, 29856, 976 } },
+    { { 6462, -27076, 11186 }, { -1608, -29944, 879 }, { 768, -28042, 10633 }, { -1334, -28112, -10390 }, { 12430, -21556, -16759 }, { 2658, -27005, 12793 }, { -23376, -16614, -8806 }, { 10539, -27828, 3809 }, { -20119, 7524, -19021 }, { 17709, -6811, 15644 }, { -16219, -5101, -12779 }, { -754, -29864, 2753 }, { -2641, 29883, -228 } },
+    { { 5535, -27138, 11529 }, { -729, -29970, -1135 }, { -2030, -28102, 10304 }, { 298, -27345, -12336 }, { 12134, -22227, -16085 }, { 2897, -28433, 9120 }, { -22663, -18049, -7785 }, { 9260, -28530, -564 }, { -20457, 8491, -19414 }, { 18019, -7734, 15379 }, { -17057, -5049, -12579 }, { -758, -29775, 3589 }, { -2452, 29885, -938 } },
+    { { 5848, -26393, 13008 }, { -648, -29706, -4143 }, { -3857, -26832, 12851 }, { 1005, -25165, -16300 }, { 11237, -22502, -16352 }, { 3520, -28986, 6888 }, { -21269, -19439, -8351 }, { 7438, -28905, -3034 }, { -20618, 9296, -19706 }, { 18183, -8501, 15114 }, { -17606, -5350, -12742 }, { -707, -29795, 3430 }, { -2201, 29907, -835 } },
+    { { 6129, -26011, 13633 }, { -121, -29450, -5717 }, { -6433, -24910, 15431 }, { 3210, -22523, -19555 }, { 9821, -22815, -16823 }, { 4639, -29167, 5269 }, { -19928, -20588, -8888 }, { 5762, -28965, -5277 }, { -20713, 10033, -19966 }, { 18355, -9205, 14843 }, { -17997, -5287, -12982 }, { -590, -29931, 1951 }, { -1843, 29939, 479 } },
+    { { 6262, -25097, 15197 }, { 1034, -29016, -7551 }, { -9400, -23352, 16320 }, { 6123, -19663, -21815 }, { 9860, -22400, -17351 }, { 4128, -29546, 3161 }, { -19101, -20743, -10242 }, { 4642, -28994, -6149 }, { -20741, 10697, -20238 }, { 18448, -9854, 14563 }, { -18125, -5098, -13315 }, { -386, -29991, -621 }, { -1397, 29843, 2729 } },
+    { { 7576, -23974, 16366 }, { 543, -28506, -9333 }, { -12644, -21593, 16549 }, { 9136, -15659, -23902 }, { 10983, -20822, -18596 }, { 2628, -29808, 2145 }, { -18496, -19770, -12924 }, { 4148, -29300, -4932 }, { -20728, 11305, -20471 }, { 18551, -10451, 14307 }, { -18160, -4886, -13653 }, { -28, -29757, -3808 }, { -885, 29533, 5196 } },
+    { { 9516, -22657, 17208 }, { -1322, -27571, -11752 }, { -15910, -19498, 16331 }, { 12456, -10781, -25073 }, { 13213, -17879, -20143 }, { 188, -29844, 3054 }, { -17924, -18121, -15822 }, { 4506, -29595, -1965 }, { -20700, 11863, -20652 }, { 18717, -10998, 14097 }, { -18144, -4683, -13956 }, { 602, -29058, -7435 }, { -165, 29098, 7298 } },
+    { { 11485, -20891, 18211 }, { -3396, -25844, -14851 }, { -17836, -17691, 16398 }, { 14657, -5397, -25613 }, { 15922, -14180, -21105 }, { -2929, -29474, 4764 }, { -18334, -16409, -17165 }, { 6635, -29178, 2154 }, { -20667, 12380, -20797 }, { 18840, -11505, 13934 }, { -18109, -4509, -14211 }, { 1709, -27540, -11774 }, { 978, 28592, 9030 } },
+    { { 13314, -18994, 19025 }, { -5458, -23232, -18179 }, { -17597, -16925, 17432 }, { 14786, 151, -26103 }, { 18565, -10290, -21201 }, { -5995, -28874, 5512 }, { -20757, -15567, -15061 }, { 11288, -27455, 4338 }, { -20567, 12880, -20896 }, { 18804, -11994, 13773 }, { -18049, -4319, -14489 }, { 3182, -24826, -16539 }, { 2610, 27916, 10670 } },
+    { { 14423, -17677, 19481 }, { -6964, -19588, -21628 }, { -16107, -17087, 18671 }, { 14158, 3976, -26148 }, { 19959, -6845, -21326 }, { -7754, -28092, 7122 }, { -23401, -15876, -10016 }, { 16431, -24899, 3172 }, { -20427, 13349, -20967 }, { 18815, -12462, 13620 }, { -17961, -4127, -14783 }, { 4960, -20912, -20931 }, { 4520, 27190, 11843 } },
+    { { 14121, -17392, 19953 }, { -7214, -14601, -25195 }, { -13509, -17219, 20518 }, { 12779, 4496, -26767 }, { 20813, -3783, -21272 }, { -8901, -27296, 8701 }, { -23853, -16450, -7772 }, { 19030, -22785, 4329 }, { -20318, 13766, -21073 }, { 18707, -12898, 13491 }, { -17847, -3959, -15078 }, { 6901, -16516, -24074 }, { 6155, 26666, 12290 } },
+    { { 14000, -17917, 19570 }, { -8269, -9161, -27344 }, { -10867, -15877, 23018 }, { 11479, 754, -27707 }, { 21742, -1218, -20635 }, { -10217, -26638, 9277 }, { -23558, -17167, -7094 }, { 20076, -21458, 6042 }, { -20266, 14112, -21268 }, { 18561, -13281, 13418 }, { -17702, -3852, -15361 }, { 8860, -12828, -25631 }, { 6924, 26581, 12063 } },
+    { { 14381, -18821, 18411 }, { -10417, -4609, -27753 }, { -8994, -14213, 24841 }, { 10928, -4802, -27523 }, { 22718, -225, -19592 }, { -12013, -25856, 9336 }, { -22172, -18475, -8190 }, { 19113, -21375, 8821 }, { -20113, 14390, -21340 }, { 18423, -13599, 13498 }, { -17518, -3840, -15629 }, { 10700, -11004, -25776 }, { 6328, 27175, 11022 } },
+    { { 14523, -19447, 17633 }, { -11657, -3011, -27478 }, { -8426, -13493, 25435 }, { 11373, -9543, -26069 }, { 23713, -2028, -18264 }, { -14985, -24461, 8780 }, { -19168, -20807, -9982 }, { 16230, -21646, 12964 }, { -19692, 14596, -21040 }, { 18099, -13838, 13846 }, { -17283, -3987, -15886 }, { 12173, -14266, -23416 }, { 5008, 28141, 9111 } },
+    { { 14464, -19360, 17776 }, { -11399, -4120, -27442 }, { -8441, -13800, 25265 }, { 11749, -12833, -24439 }, { 24315, -5224, -16777 }, { -17682, -22773, 8291 }, { -16520, -22895, -10145 }, { 13447, -22589, 14454 }, { -19015, 14704, -20368 }, { 17654, -13978, 14509 }, { -16975, -4313, -16128 }, { 13032, -18178, -19994 }, { 4012, 28931, 6850 } },
+    { { 15134, -18480, 18151 }, { -11106, -5860, -27245 }, { -7823, -14350, 25157 }, { 10988, -14553, -23821 }, { 24120, -8956, -15428 }, { -19279, -21642, 7743 }, { -14069, -24839, -9225 }, { 10772, -23796, 14755 }, { -18171, 14343, -19289 }, { 17160, -13712, 15441 }, { -16604, -5010, -16256 }, { 12928, -21535, -16404 }, { 3439, 29480, 4369 } },
+    { { 15807, -17179, 18842 }, { -10310, -7798, -27072 }, { -6383, -15035, 25163 }, { 8905, -14921, -24456 }, { 22617, -13061, -14762 }, { -20171, -20494, 8551 }, { -13393, -25990, -6720 }, { 8433, -26056, 12245 }, { -17894, 13587, -18811 }, { 17898, -13105, 15153 }, { -16713, -5953, -16340 }, { 12092, -23645, -13953 }, { 3407, 29732, 2097 } },
+    { { 16316, -15770, 19623 }, { -9396, -9374, -26904 }, { -4178, -15198, 25526 }, { 6171, -13166, -26241 }, { 20664, -16419, -14263 }, { -20022, -20332, 9259 }, { -13315, -26161, -6191 }, { 6795, -27293, 10436 }, { -17894, 12764, -18359 }, { 18476, -12326, 15171 }, { -16805, -7122, -16145 }, { 10765, -24256, -13991 }, { 3825, 29707, 1691 } },
+    { { 17230, -13996, 20180 }, { -9096, -10850, -26449 }, { -3384, -14185, 26217 }, { 5564, -11274, -27239 }, { 18708, -18981, -13774 }, { -18633, -20829, 10908 }, { -13349, -26222, -5850 }, { 5919, -27660, 9995 }, { -17784, 12036, -17694 }, { 18942, -11510, 15241 }, { -17118, -8329, -15710 }, { 8409, -23398, -16787 }, { 3866, 29687, 1931 } },
+    { { 18225, -12038, 20565 }, { -9125, -12057, -25911 }, { -3137, -13092, 26810 }, { 5411, -9569, -27913 }, { 17159, -21225, -12453 }, { -16574, -21309, 13086 }, { -13277, -26332, -5507 }, { 4933, -27824, 10074 }, { -17728, 11357, -16979 }, { 19329, -10683, 15345 }, { -17680, -9446, -15073 }, { 5535, -21974, -19660 }, { 3893, 29679, 2004 } },
+    { { 19595, -10022, 20386 }, { -9915, -12688, -25312 }, { -2562, -12924, 26952 }, { 4382, -7639, -28678 }, { 16045, -22959, -10745 }, { -14643, -21579, 14831 }, { -13520, -26223, -5439 }, { 4461, -27788, 10389 }, { -17955, 10916, -16560 }, { 19661, -10006, 15484 }, { -18256, -10318, -14314 }, { 5335, -21744, -19968 }, { 3835, 29687, 1986 } },
+};
+static u8 sGdfLedgeLow = false; // (now: the full climbing clip, on high ledges)
+
+static f32 BossGanon_Player_LedgeProgress(PlayState* play) {
+    Player* player = GET_PLAYER(play);
+    f32 end = player->skelAnime.endFrame;
+
+    return (end > 0.0f) ? CLAMP(player->skelAnime.curFrame / end, 0.0f, 1.0f) : 1.0f;
+}
+
+void BossGanon_Player_SetupLedgeClimb(BossGanon* this, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+
+    BossGanon_Player_ReleaseOrganCam(this, play);
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -4.0f);
+    this->actionFunc = BossGanon_Player_LedgeClimb;
+    this->playerWalkWeight = 0.0f;
+    this->playerSprintWeight = 0.0f;
+    this->playerStandLegsWeight = 0.0f;
+
+    // (swapped round: the full climbing clip for the high ledges Link hauls himself up, the fists-up step for the low
+    // ones he steps onto)
+    sGdfLedgeLow = !((player->skelAnime.animation == &gPlayerAnim_link_normal_100step_up) ||
+                     (player->skelAnime.animation == &gPlayerAnim_link_normal_150step_up));
+    sGdfLedgeStart = this->actor.world.pos;
+    sGdfLedgeTop = player->actor.world.pos;
+    sGdfLedgeTop.y += this->playerGroundOffset;
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_DAMAGE1);
+}
+
+void BossGanon_Player_LedgeClimb(BossGanon* this, PlayState* play) {
+    static Vec3s sKneeR[GDF_YOUNG_WALK_JOINTS];
+    static u8 sKneeRead = false;
+    Player* player = GET_PLAYER(play);
+    Vec3s* joints = this->skelAnime.jointTable;
+    Vec3s armL[3];
+    Vec3s armR[3];
+    f32 t = BossGanon_Player_LedgeProgress(play);
+    f32 reach;
+    f32 weight;
+    f32 knee;
+    s32 i;
+
+    if (!(player->stateFlags1 & PLAYER_STATE1_CLIMBING_LEDGE) || this->playerHidden) {
+        BossGanon_Player_SetupFloat(this, play);
+        return;
+    }
+    if (!sKneeRead) {
+        SkelAnime_GetFrameData((AnimationHeader*)gYoungGanondorfWalkAnim, 20, GDF_YOUNG_WALK_JOINTS, sKneeR);
+        sKneeRead = true;
+    }
+
+    SkelAnime_Update(&this->skelAnime);
+    this->legSwayEnabled = false;
+    sCape->backPush = -2.0f;
+    sCape->backSwayMagnitude = 0.25f;
+    sCape->sideSwayMagnitude = -1.0f;
+    sCape->minDist = 0.0f;
+
+    if (sGdfLedgeLow) {
+        // In from his stance over the first tenth, back into it as Link stands up on top
+        f32 w = BossGanon_Player_SmoothStep(t / 0.1f) * (1.0f - BossGanon_Player_SmoothStep((t - 0.85f) / 0.15f));
+
+        BossGanon_Player_ApplyClip(this, sGdfClipLedge, ARRAY_COUNT(sGdfClipLedge),
+                                   t * (ARRAY_COUNT(sGdfClipLedge) - 1), false, w, 1.0f);
+        return;
+    }
+
+    // Fists up on the ledge first, then pushing down on it as he rises, then back to his sides on top
+    reach = 1.0f - BossGanon_Player_SmoothStep((t - 0.35f) / 0.35f);
+    weight = 1.0f - BossGanon_Player_SmoothStep((t - 0.8f) / 0.2f);
+    for (i = 0; i < 3; i++) {
+        BossGanon_Player_SlerpRot((Vec3s*)&sGdfClimbPoses[1][i], (Vec3s*)&sGdfClimbPoses[0][i], reach, &armL[i]);
+        BossGanon_Player_SlerpRot((Vec3s*)&sGdfClimbPoses[3][i], (Vec3s*)&sGdfClimbPoses[2][i], reach, &armR[i]);
+    }
+    BossGanon_Player_BlendArm(this, GDF_LEFT_ARM_LIMB, armL, weight);
+    BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, armR, weight);
+
+    // The right knee comes up onto the ledge while he hauls himself up
+    knee = BossGanon_Player_RunBump(t, 0.55f, 0.35f);
+    for (i = 22; i <= 23; i++) {
+        BossGanon_Player_SlerpRot(&joints[1 + i], &sKneeR[1 + sGdfBossToYoungLimb[i]], knee, &joints[1 + i]);
+    }
+
+    // Leaning into the wall as he pulls
+    BossGanon_Player_TwistLean(this, 0.0f, 0x1800 * BossGanon_Player_RunBump(t, 0.45f, 0.45f));
+}
+static void BossGanon_Player_PlaceLedgeClimb(BossGanon* this, PlayState* play) {
 }
 static void BossGanon_Player_UpdateBodyguards(BossGanon* this, PlayState* play) {
 }
-static void BossGanon_Player_ApplyIntroCs(BossGanon* this, PlayState* play) {
+
+// Through a doorway he's kicked open: he's too tall for the frame, so he grabs it with his right hand, ducks his head
+// under it and pulls himself through. Weighted by how close he is to the doorway's plane.
+#define GDF_DOOR_DUCK_LEAN 0x2400 // about 50 degrees
+static void BossGanon_Player_ApplyDoorDuck(BossGanon* this, PlayState* play) {
+    // Play as Ganondorf (2S2H): not in Majora's Mask (Ocarina of Time only)
+}
+
+// The trident throw, from his last battle in A Link to the Past: he stands his ground spinning the trident flat over
+// his head (C-Right, held), then hurls it (let go): it flies spinning at the nearest enemy in front of him (or the one
+// he's targeting), homing in, hits everything in its way, and comes back to his hand.
+#define GDF_TRIDENT_THROW_SPEED 24.0f
+#define GDF_TRIDENT_RETURN_SPEED 28.0f
+#define GDF_TRIDENT_RANGE 900.0f
+#define GDF_TRIDENT_HIT_RADIUS 45.0f
+
+void BossGanon_Player_SetupTridentSpin(BossGanon* this, PlayState* play) {
+    // Invasion mode: his attacks cost magic
+    if (!GdfInvasion_PayAttack(10)) {
+        return;
+    }
+    if (this->playerGrounded) {
+        BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+        Animation_MorphToLoop(&this->skelAnime, &gGanondorfStandIdleAnim, -5.0f);
+    } else {
+        BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME1);
+        Animation_MorphToLoop(&this->skelAnime, &gGanondorfFloatAnim, -5.0f);
+    }
+    this->actionFunc = BossGanon_Player_TridentSpin;
+    sGdfTridentState = GDF_TRIDENT_OVERHEAD;
+    sGdfTridentTimer = 0;
+    this->playerWalkWeight = 0.0f;
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_AT_RETURN);
+}
+
+// Right arm poses for the trident, solved offline with inverse kinematics on his skeleton: the arm straight up, the fist
+// well above his head (spinning it), and thrown, the fist out ahead of him at shoulder height after it
+static const Vec3s sGdfTridentArmPoses[2][3] = {
+    { { -21258, -30829, -19024 }, { 343, 8936, -9851 }, { 2132, 4505, -2113 } },   // overhead
+    { { -31207, 24093, 16322 }, { 242, 6426, -12825 }, { 2172, 1324, -2589 } },    // thrown
+};
+
+static void BossGanon_Player_TridentArms(BossGanon* this, f32 overhead) {
+    Vec3s arm[3];
+    s32 i;
+
+    for (i = 0; i < 3; i++) {
+        BossGanon_Player_SlerpRot((Vec3s*)&sGdfTridentArmPoses[1][i], (Vec3s*)&sGdfTridentArmPoses[0][i], overhead,
+                                  &arm[i]);
+    }
+    BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, arm, 1.0f);
+}
+
+void BossGanon_Player_TridentSpin(BossGanon* this, PlayState* play) {
+    Input* input = &play->state.input[0];
+    Player* player = GET_PLAYER(play);
+    Vec3f from;
+    Actor* target;
+
+    SkelAnime_Update(&this->skelAnime);
+    BossGanon_Player_KeepFloatRoot(this);
+    BossGanon_Player_TridentArms(this, 1.0f);
+    this->actor.yawTowardsPlayer = this->actor.shape.rot.y; // he stands his ground
+
+    sGdfTridentTimer++;
+    // Spinning up: faster and faster
+    sGdfTridentSpin += (s16)(0x0C00 + MIN(sGdfTridentTimer, 12) * 0x0180);
+    if ((sGdfTridentTimer % 5) == 0) {
+        Audio_PlayActorSound2(&this->actor, NA_SE_IT_SWORD_SWING_HARD);
+    }
+    sCape->backPush = -3.0f;
+    sCape->backSwayMagnitude = 1.0f;
+    sCape->sideSwayMagnitude = -3.0f;
+
+    // Five seconds of spinning: the fireball ring (costs magic)
+    if ((sGdfTridentTimer == GDF_FIRE_RING_FRAMES) && GdfInvasion_PayAttack(GDF_FIRE_RING_COST)) {
+        s32 k;
+
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_LAUGH);
+        Audio_PlayActorSound2(&this->actor, NA_SE_EN_GANON_FIRE);
+        for (k = 0; k < GDF_FIRE_RING_COUNT; k++) {
+            BossGanon* ball = (BossGanon*)Actor_SpawnAsChild(&play->actorCtx, &this->actor, play, ACTOR_BOSS_GANON,
+                                                             this->actor.world.pos.x, this->actor.world.pos.y + 80.0f,
+                                                             this->actor.world.pos.z, 0, 0, 1,
+                                                             GDF_PARAMS_PLAYER_LIGHT_BALL); // (rot z 1: a fireball)
+            sGdfFireRing[k] = (ball != NULL) ? &ball->actor : NULL;
+            if (ball != NULL) {
+                ball->unk_1A6 = 2; // circling him
+                ball->unk_1AC = k;
+                ball->actor.speed = 0.0f;
+            }
+        }
+    }
+
+    if (CHECK_BTN_ALL(input->cur.button, BTN_CRIGHT) || (sGdfTridentTimer < 10)) {
+        return;
+    }
+
+    // The ring scatters: each fireball flies at a Link (or outward)
+    {
+        s32 k;
+
+        for (k = 0; k < GDF_FIRE_RING_COUNT; k++) {
+            BossGanon* ball = (BossGanon*)sGdfFireRing[k];
+
+            if ((ball != NULL) && (ball->actor.update != NULL) && (ball->unk_1A6 == 2)) {
+                ball->unk_1A6 = 0;
+                ball->actor.speed = 16.0f;
+                ball->timers[2] = 90;
+                ball->actor.world.rot.x = 0;
+                ball->actor.world.rot.y = (s16)(ball->unk_1AC * (0x10000 / GDF_FIRE_RING_COUNT)) + sGdfTridentSpin;
+                BossGanon_PlayerBall_Aim(ball, play, NULL);
+            }
+            sGdfFireRing[k] = NULL;
+        }
+    }
+
+    // Let go: the throw, at what he's targeting or the nearest enemy in front of him
+    from = this->actor.world.pos;
+    target = ((player->focusActor != NULL) && (player->focusActor != &player->actor)) ? player->focusActor
+                                                                                       : BossGanon_Player_FindTarget(
+                                                                                             play, &from,
+                                                                                             this->actor.shape.rot.y,
+                                                                                             GDF_TRIDENT_RANGE, 0x3000,
+                                                                                             true);
+    sGdfTridentTarget = target;
+    sGdfTridentPos = this->unk_2EC[8];
+    sGdfTridentPos.y += 6.0f;
+    sGdfTridentVel.x = Math_SinS(this->actor.shape.rot.y) * GDF_TRIDENT_THROW_SPEED;
+    sGdfTridentVel.y = 0.0f;
+    sGdfTridentVel.z = Math_CosS(this->actor.shape.rot.y) * GDF_TRIDENT_THROW_SPEED;
+    sGdfTridentTravel = 0.0f;
+    sGdfTridentTimer = 0;
+    sGdfTridentState = GDF_TRIDENT_OUT;
+    this->actionFunc = BossGanon_Player_TridentThrow;
+    Audio_PlayActorSound2(&this->actor, NA_SE_IT_BOOMERANG_THROW);
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW);
+}
+
+void BossGanon_Player_TridentThrow(BossGanon* this, PlayState* play) {
+    Vec3f prev = sGdfTridentPos;
+    Vec3f aim;
+    Vec3f hit;
+    CollisionPoly* poly;
+    s32 bgId;
+    f32 dist;
+
+    SkelAnime_Update(&this->skelAnime);
+    BossGanon_Player_KeepFloatRoot(this);
+    // He's free to move while it flies: his legs walk, his right arm stays out after it
+    if (this->playerGrounded) {
+        BossGanon_Player_UpdateWalk(this, play);
+    } else {
+        this->playerWalkWeight = 0.0f;
+    }
+    BossGanon_Player_TridentArms(this, 0.0f);
+
+    sGdfTridentTimer++;
+    sGdfTridentSpin += 0x2400;
+    if ((sGdfTridentTimer % 6) == 0) {
+        Audio_PlayActorSound2(&this->actor, NA_SE_IT_BOOMERANG_FLY);
+        sGdfTridentWhirring = true;
+    }
+
+    if (sGdfTridentState == GDF_TRIDENT_OUT) {
+        // Homing: turn toward the target as it flies
+        if ((sGdfTridentTarget != NULL) && (sGdfTridentTarget->update != NULL)) {
+            aim.x = sGdfTridentTarget->focus.pos.x - sGdfTridentPos.x;
+            aim.y = sGdfTridentTarget->focus.pos.y - sGdfTridentPos.y;
+            aim.z = sGdfTridentTarget->focus.pos.z - sGdfTridentPos.z;
+            dist = sqrtf(SQ(aim.x) + SQ(aim.y) + SQ(aim.z));
+            if (dist > 1.0f) {
+                sGdfTridentVel.x += ((aim.x / dist) * GDF_TRIDENT_THROW_SPEED - sGdfTridentVel.x) * 0.3f;
+                sGdfTridentVel.y += ((aim.y / dist) * GDF_TRIDENT_THROW_SPEED - sGdfTridentVel.y) * 0.3f;
+                sGdfTridentVel.z += ((aim.z / dist) * GDF_TRIDENT_THROW_SPEED - sGdfTridentVel.z) * 0.3f;
+            }
+            this->actor.yawTowardsPlayer = Math_Vec3f_Yaw(&this->actor.world.pos, &sGdfTridentPos);
+        } else {
+            sGdfTridentTarget = NULL;
+        }
+        sGdfTridentTravel += GDF_TRIDENT_THROW_SPEED;
+        if ((sGdfTridentTravel > GDF_TRIDENT_RANGE) || (sGdfTridentTimer > 50)) {
+            sGdfTridentState = GDF_TRIDENT_RETURNING;
+        }
+    } else {
+        // Back to his hand
+        aim.x = this->unk_2EC[8].x - sGdfTridentPos.x;
+        aim.y = this->unk_2EC[8].y - sGdfTridentPos.y;
+        aim.z = this->unk_2EC[8].z - sGdfTridentPos.z;
+        dist = sqrtf(SQ(aim.x) + SQ(aim.y) + SQ(aim.z));
+        if ((dist < 35.0f) || (sGdfTridentTimer > 120)) {
+            // Caught
+            sGdfTridentState = GDF_TRIDENT_IN_HAND;
+            Audio_StopSfxByPosAndId(&this->actor.projectedPos, NA_SE_IT_BOOMERANG_FLY);
+            sGdfTridentWhirring = false;
+            Audio_PlayActorSound2(&this->actor, NA_SE_IT_SWORD_PICKOUT);
+            BossGanon_Player_SetupSwordIdle(this, play);
+            return;
+        }
+        sGdfTridentVel.x = (aim.x / dist) * GDF_TRIDENT_RETURN_SPEED;
+        sGdfTridentVel.y = (aim.y / dist) * GDF_TRIDENT_RETURN_SPEED;
+        sGdfTridentVel.z = (aim.z / dist) * GDF_TRIDENT_RETURN_SPEED;
+        this->actor.yawTowardsPlayer = Math_Vec3f_Yaw(&this->actor.world.pos, &sGdfTridentPos);
+    }
+
+    sGdfTridentPos.x += sGdfTridentVel.x;
+    sGdfTridentPos.y += sGdfTridentVel.y;
+    sGdfTridentPos.z += sGdfTridentVel.z;
+
+    // Into a wall: it glances off and comes back
+    if ((sGdfTridentState == GDF_TRIDENT_OUT) &&
+        BgCheck_EntityLineTest1(&play->colCtx, &prev, &sGdfTridentPos, &hit, &poly, true, true, true, true, &bgId)) {
+        sGdfTridentPos = hit;
+        sGdfTridentState = GDF_TRIDENT_RETURNING;
+        Audio_PlayActorSound2(&this->actor, NA_SE_IT_SHIELD_REFLECT_SW);
+        EffectSsHitMark_SpawnFixedScale(play, 3, &hit); // the metal spark
+    }
+
+    // It hits everything it passes through, out and back
+    this->collider.dim.radius = (s16)GDF_TRIDENT_HIT_RADIUS;
+    this->collider.dim.height = (s16)(GDF_TRIDENT_HIT_RADIUS * 2.0f);
+    this->collider.dim.yShift = 0;
+    this->collider.dim.pos.x = (s16)sGdfTridentPos.x;
+    this->collider.dim.pos.y = (s16)(sGdfTridentPos.y - GDF_TRIDENT_HIT_RADIUS);
+    this->collider.dim.pos.z = (s16)sGdfTridentPos.z;
+    BossGanon_Player_SetAT(this, play);
+    // (striking something doesn't turn it back: it flies its whole course, out and back)
+    this->collider.base.atFlags &= ~AT_HIT;
+}
+
+// ---- Grabbing by the throat (D-Pad Down) ----
+// He seizes the person or monster in front of him by the throat and lifts them off their feet (they hang still in his
+// fist, their own doings stopped); he can walk about with them. D-Pad Down or B again: he swings them up and slams
+// them down on the ground ahead of him. People aren't hurt (they lie there a moment, then brush themselves off and
+// get up); monsters are hurt badly.
+#define GDF_GRAB_RANGE 150.0f
+#define GDF_GRAB_MAX_HEIGHT 160.0f // taller than that (a Goron elder, a Big Goron) he can't lift
+#define GDF_GRAB_DOWN_FRAMES 35
+#define GDF_GRAB_THROW_FRAMES 18
+#define GDF_GRAB_RELEASE_FRAME 9
+
+
+// Still in the scene (actors can be killed or unloaded while he holds one)
+static s32 BossGanon_Player_GrabAlive(PlayState* play, Actor* target) {
+    static const u8 sCats[] = { ACTORCAT_NPC, ACTORCAT_ENEMY, ACTORCAT_CHEST, ACTORCAT_BOSS };
+    s32 i;
+    Actor* actor;
+
+    if (target == NULL) {
+        return false;
+    }
+    for (i = 0; i < ARRAY_COUNT(sCats); i++) {
+        for (actor = play->actorCtx.actorLists[sCats[i]].first; actor != NULL; actor = actor->next) {
+            if (actor == target) {
+                return actor->update != NULL;
+            }
+        }
+    }
+    return false;
+}
+
+static Actor* BossGanon_Player_FindGrabTarget(BossGanon* this, PlayState* play) {
+    static const u8 sCats[] = { ACTORCAT_NPC, ACTORCAT_ENEMY, ACTORCAT_BOSS };
+    Actor* best = NULL;
+    f32 bestScore = 0.0f;
+    s32 i;
+    Actor* actor;
+
+    for (i = 0; i < ARRAY_COUNT(sCats); i++) {
+        for (actor = play->actorCtx.actorLists[sCats[i]].first; actor != NULL; actor = actor->next) {
+            f32 dist = Actor_WorldDistXZToActor(&this->actor, actor);
+            f32 height = actor->focus.pos.y - actor->world.pos.y;
+            s16 yawDiff = Actor_WorldYawTowardActor(&this->actor, actor) - this->actor.shape.rot.y;
+            f32 score;
+
+            if ((actor->update == NULL) || (actor->draw == NULL) || (actor->id == ACTOR_BOSS_GANON) ||
+                (actor->id == ACTOR_EN_GANON_MANT) || (actor->id == ACTOR_EN_HORSE) ||
+                (actor->id == ACTOR_BOSS_GANON2)) {
+                continue;
+            }
+            // Bosses: whatever their size, he lifts them (a wider reach: they're big, many fly; "grab.boss_reach")
+            if (sCats[i] == ACTORCAT_BOSS) {
+                f32 reach = GdfTune("grab.boss_reach", 350.0f);
+                f32 dy = actor->world.pos.y - this->playerFloorY;
+
+                if ((dist > reach) || (ABS(yawDiff) > 0x3800) || (dy < -150.0f) || (dy > 350.0f)) {
+                    continue;
+                }
+                score = (f32)ABS(yawDiff) + (dist * 12.0f);
+                if ((best == NULL) || (score < bestScore)) {
+                    best = actor;
+                    bestScore = score;
+                }
+                continue;
+            }
+            // Another player's Link: only Ganondorf in Invasion mode (after the truce), and his game does the rest
+            if ((GdfInvasion_DummyClientId(actor) != 0) && !GdfInvasion_CanGrabLink(GdfInvasion_DummyClientId(actor))) {
+                continue;
+            }
+            if ((dist > GDF_GRAB_RANGE) || (ABS(yawDiff) > 0x3000) || (height > GDF_GRAB_MAX_HEIGHT) ||
+                (fabsf(actor->world.pos.y - this->playerFloorY) > 80.0f)) {
+                continue;
+            }
+            // The one he's turned toward wins over one closer off to the side
+            score = (f32)ABS(yawDiff) + (dist * 12.0f);
+            if ((best == NULL) || (score < bestScore)) {
+                best = actor;
+                bestScore = score;
+            }
+        }
+    }
+    return best;
+}
+
+static void BossGanon_Player_GrabToIdle(BossGanon* this, PlayState* play) {
+    if (sPlayerSwordState != GDF_SWORD_OFF) {
+        BossGanon_Player_SetupSwordIdle(this, play);
+    } else {
+        BossGanon_Player_SetupFloat(this, play);
+    }
+}
+
+// Thrown (or dropped): a ragdoll of their own skeleton (GanondorfRagdoll.c), if it can be built from how they're
+// drawn; otherwise the old stiff throw onto their back
+static void BossGanon_Player_GrabRagdoll(Actor* actor) {
+    sGdfGrabFlyTimer = 0;
+    sGdfGrabLanded = false;
+    if ((actor != NULL) && CVarGetInteger(CVAR_ENHANCEMENT("PlayAsGanondorf.Ragdolls"), 1)) {
+        GdfRagdoll_Begin(actor, &sGdfGrabVel);
+    }
+}
+
+// The slam, where they hit the ground
+static void BossGanon_Player_GrabSlam(PlayState* play, Actor* actor, Actor* from) {
+    Actor_RequestQuakeAndRumble(from, play, 4, 12);
+    Audio_PlayActorSound2(actor, NA_SE_IT_HAMMER_HIT);
+    Audio_PlayActorSound2(actor, NA_SE_PL_BODY_HIT);
+    Actor_SpawnFloorDustRing(play, actor, &actor->world.pos, 30.0f, 12, 6.0f, 500, 20, true);
+    EffectSsHitMark_SpawnFixedScale(play, 0, &actor->world.pos);
+}
+
+// Back on their feet, themselves again
+static void BossGanon_Player_GrabRelease(PlayState* play) {
+    Actor* actor = sGdfGrabActor;
+
+    if (GdfRagdoll_State(actor) == 2) {
+        if (BossGanon_Player_GrabAlive(play, actor)) {
+            GdfRagdoll_GetUp(); // (its own animation takes over over a few frames)
+        } else {
+            GdfRagdoll_Cancel();
+        }
+    } else if (GdfRagdoll_State(actor) == 1) {
+        GdfRagdoll_Cancel();
+    }
+
+    if (sGdfGrabNetClient != 0) {
+        GdfInvasion_NetGrabEnd(sGdfGrabNetClient, false, 0);
+        sGdfGrabNetClient = 0;
+        sGdfGrabActor = NULL;
+        sGdfGrabState = GDF_GRAB_NONE;
+        return;
+    }
+    if ((actor != NULL) && BossGanon_Player_GrabAlive(play, actor)) {
+        actor->shape.rot.x = actor->world.rot.x = 0;
+        actor->shape.rot.z = actor->world.rot.z = 0;
+        actor->velocity.x = actor->velocity.y = actor->velocity.z = 0.0f;
+        actor->speed = 0.0f;
+        actor->prevPos = actor->world.pos;
+        if (!sGdfGrabIsBoss) {
+            actor->home.pos = actor->world.pos; // (a boss keeps its own home: its fight is built round it)
+        }
+        actor->freezeTimer = 0;
+        if (actor->category != sGdfGrabOrigCategory) {
+            Actor_ChangeCategory(play, &play->actorCtx, actor, sGdfGrabOrigCategory);
+        }
+    }
+    sGdfGrabActor = NULL;
+    sGdfGrabState = GDF_GRAB_NONE;
+}
+
+// Invasion mode, world sync: who he's holding (a copy of the host Link's monster or NPC is moved there too)
+Actor* BossGanon_Player_GetGrabbedActor(void) {
+    return (sGdfGrabState != GDF_GRAB_NONE) ? sGdfGrabActor : NULL;
+}
+
+s32 BossGanon_Player_TryGrab(BossGanon* this, PlayState* play) {
+    Actor* target;
+
+    if ((sGdfGrabState != GDF_GRAB_NONE) || this->playerHidden || GanondorfSongs_IsOcarinaOut()) {
+        return false;
+    }
+    // Invasion mode: 6 s after he lets go before he can grab again
+    if ((GdfInvasion_Role() != GDF_INVASION_OFF) && (play->gameplayFrames - sGdfGrabBusyFrame < 6 * 20)) {
+        Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+        return false;
+    }
+    target = BossGanon_Player_FindGrabTarget(this, play);
+    if (target == NULL) {
+        return false;
+    }
+    sGdfGrabActor = target;
+    sGdfGrabState = GDF_GRAB_HELD;
+    sGdfGrabNetClient = GdfInvasion_DummyClientId(target);
+    if (sGdfGrabNetClient != 0) {
+        // Another player's Link: his own game lifts him into this fist (sent every frame with this pose)
+        sGdfGrabIsEnemy = false;
+        sGdfGrabNeck = 40.0f;
+        sGdfGrabArmWeight = 0.0f;
+        this->actionFunc = BossGanon_Player_Grab;
+        Audio_PlayActorSound2(&this->actor, NA_SE_PL_PULL_UP_ROCK);
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_AT_RETURN);
+        return true;
+    }
+    sGdfGrabIsEnemy = target->category == ACTORCAT_ENEMY;
+    sGdfGrabIsBoss = target->category == ACTORCAT_BOSS;
+    // Drawn after him for as long as he has them (the last category drawn), so they can be put in his fist as his
+    // hand is drawn, this frame (see BossGanon_Player_GrabFollowHand): drawn before him, they trailed a frame behind
+    sGdfGrabOrigCategory = target->category;
+    Actor_ChangeCategory(play, &play->actorCtx, target, ACTORCAT_CHEST);
+    sGdfGrabNeck = CLAMP(target->focus.pos.y - target->world.pos.y, 15.0f, 110.0f);
+    sGdfGrabArmWeight = 0.0f;
+    target->freezeTimer = 2;
+    this->actionFunc = BossGanon_Player_Grab;
+    Audio_PlayActorSound2(&this->actor, NA_SE_PL_PULL_UP_ROCK);
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_AT_RETURN);
+    return true;
+}
+
+// Holding them up: he walks about freely, his right arm out with them dangling from his fist
+void BossGanon_Player_Grab(BossGanon* this, PlayState* play) {
+    Input* input = &play->state.input[0];
+
+    SkelAnime_Update(&this->skelAnime);
+    BossGanon_Player_KeepFloatRoot(this);
+    if (this->playerGrounded) {
+        BossGanon_Player_UpdateWalk(this, play);
+    } else {
+        this->playerWalkWeight = 0.0f;
+    }
+    Math_ApproachF(&sGdfGrabArmWeight, 1.0f, 1.0f, 0.25f);
+    BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, sGdfTridentArmPoses[1], sGdfGrabArmWeight);
+    sCape->backPush = -2.0f;
+    sCape->backSwayMagnitude = 0.5f;
+
+    if (sGdfGrabState != GDF_GRAB_HELD) {
+        BossGanon_Player_GrabToIdle(this, play);
+        return;
+    }
+    // A cutscene or conversation: he lets go
+    if (!BossGanon_Player_LinkCanAttack(play)) {
+        BossGanon_Player_GrabRelease(play);
+        BossGanon_Player_GrabToIdle(this, play);
+        return;
+    }
+    if (CHECK_BTN_ALL(input->press.button, BTN_DDOWN) || CHECK_BTN_ALL(input->press.button, BTN_B)) {
+        this->actionFunc = BossGanon_Player_GrabThrow;
+        sGdfGrabTimer = 0;
+        this->actor.yawTowardsPlayer = this->actor.shape.rot.y;
+    }
+}
+
+// The slam: up over his head, then down hard on the ground in front of him
+void BossGanon_Player_GrabThrow(BossGanon* this, PlayState* play) {
+    Vec3s arm[3];
+    f32 t;
+    s32 i;
+
+    SkelAnime_Update(&this->skelAnime);
+    BossGanon_Player_KeepFloatRoot(this);
+    Math_ApproachZeroF(&this->playerWalkWeight, 1.0f, 0.25f);
+    if (this->playerGrounded) {
+        BossGanon_Player_ApplyWalk(this);
+    }
+    sGdfGrabTimer++;
+    if (sGdfGrabTimer <= 6) {
+        // Up
+        t = sGdfGrabTimer / 6.0f;
+        for (i = 0; i < 3; i++) {
+            BossGanon_Player_SlerpRot((Vec3s*)&sGdfTridentArmPoses[1][i], (Vec3s*)&sGdfTridentArmPoses[0][i], t,
+                                      &arm[i]);
+        }
+    } else {
+        // Down and through
+        t = CLAMP((sGdfGrabTimer - 6) / 4.0f, 0.0f, 1.0f);
+        for (i = 0; i < 3; i++) {
+            BossGanon_Player_SlerpRot((Vec3s*)&sGdfTridentArmPoses[0][i], (Vec3s*)&sGdfClimbPoses[3][i], t,
+                                      &arm[i]);
+        }
+    }
+    BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, arm, 1.0f);
+    sCape->backPush = -3.0f;
+    sCape->backSwayMagnitude = 1.0f;
+
+    if (sGdfGrabTimer == 4) {
+        BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_THROW);
+    }
+    if ((sGdfGrabTimer == GDF_GRAB_RELEASE_FRAME) && (sGdfGrabState == GDF_GRAB_HELD)) {
+        // Let go on the way down: hurled at the ground ahead of him
+        if (sGdfGrabNetClient != 0) {
+            // His game throws him (no harm: he's knocked down and gets up)
+            GdfInvasion_NetGrabEnd(sGdfGrabNetClient, true, this->actor.shape.rot.y);
+            sGdfGrabNetClient = 0;
+            sGdfGrabActor = NULL;
+            sGdfGrabState = GDF_GRAB_NONE;
+            Audio_PlayActorSound2(&this->actor, NA_SE_IT_SWORD_SWING_HARD);
+        }
+    }
+    if ((sGdfGrabTimer == GDF_GRAB_RELEASE_FRAME) && (sGdfGrabState == GDF_GRAB_HELD)) {
+        sGdfGrabState = GDF_GRAB_FLYING;
+        sGdfGrabVel.x = Math_SinS(this->actor.shape.rot.y) * 9.0f;
+        sGdfGrabVel.z = Math_CosS(this->actor.shape.rot.y) * 9.0f;
+        sGdfGrabVel.y = -6.0f;
+        Audio_PlayActorSound2(&this->actor, NA_SE_IT_SWORD_SWING_HARD);
+        if (sGdfGrabIsBoss) {
+            // (a boss: slammed straight down, hard, no ragdoll: its own body stays as it's built)
+            sGdfGrabVel.x *= 0.5f;
+            sGdfGrabVel.z *= 0.5f;
+            sGdfGrabVel.y = -14.0f;
+        } else {
+            BossGanon_Player_GrabRagdoll(sGdfGrabActor);
+        }
+    }
+    if (sGdfGrabTimer >= GDF_GRAB_THROW_FRAMES) {
+        BossGanon_Player_GrabToIdle(this, play);
+    }
 }
 static void BossGanon_Player_GrabFollowHand(BossGanon* this) {
 }
 static void BossGanon_Player_UpdateGrabbed(BossGanon* this, PlayState* play) {
-}
-static void BossGanon_Player_PlaceLedgeClimb(BossGanon* this, PlayState* play) {
+    static Vec3f sGrip = { GDF_GRIP_X, GDF_GRIP_Y, GDF_GRIP_Z };
+    Actor* actor = sGdfGrabActor;
+    Vec3f hand = this->unk_2EC[8];
+    CollisionPoly* poly;
+    Vec3f probe;
+    f32 floorY;
+
+    // The slammed boss coming to: his blow on it, its size
+    if (sGdfBossSlamWindow > 0) {
+        sGdfBossSlamWindow--;
+    }
+    if ((sGdfBossSlamHit > 0) && (sGdfBossSlam != NULL)) {
+        sGdfBossSlamHit--;
+        if (BossGanon_Player_GrabAlive(play, sGdfBossSlam)) {
+            Vec3f pos = sGdfBossSlam->world.pos;
+            f32 tall = CLAMP(sGdfBossSlam->focus.pos.y - pos.y, 60.0f, 300.0f);
+
+            this->collider.dim.radius = (s16)GdfTune("grab.boss_hit_radius", 120.0f);
+            this->collider.dim.height = (s16)(tall + 80.0f);
+            this->collider.dim.yShift = 0;
+            this->collider.dim.pos.x = (s16)pos.x;
+            this->collider.dim.pos.y = (s16)(pos.y - 40.0f);
+            this->collider.dim.pos.z = (s16)pos.z;
+            BossGanon_Player_SetAT(this, play);
+        } else {
+            sGdfBossSlamHit = 0;
+        }
+    }
+
+    if (sGdfGrabState == GDF_GRAB_NONE) {
+        return;
+    }
+    if (!BossGanon_Player_GrabAlive(play, actor)) {
+        if (sGdfGrabNetClient != 0) {
+            GdfInvasion_NetGrabEnd(sGdfGrabNetClient, false, 0);
+            sGdfGrabNetClient = 0;
+        }
+        sGdfGrabActor = NULL;
+        sGdfGrabState = GDF_GRAB_NONE;
+        return;
+    }
+    // Another player's Link: nothing to do here but let go if he's interrupted (his game holds him)
+    if (sGdfGrabNetClient != 0) {
+        if ((sGdfGrabState != GDF_GRAB_HELD) ||
+            ((this->actionFunc != BossGanon_Player_Grab) && (this->actionFunc != BossGanon_Player_GrabThrow))) {
+            BossGanon_Player_GrabRelease(play);
+        }
+        return;
+    }
+    // Their own update is held off the whole time: no walking off, no attacking
+    actor->freezeTimer = 2;
+
+    // Inside his right fist (where the trident's held), from the hand as last drawn, carried along by however far
+    // he's moved since: they're drawn before him, so this keeps them in his grip instead of trailing behind it
+    if (this->playerHandMtxValid) {
+        Matrix_Push();
+        Matrix_Put(&this->playerRightHandMtx);
+        Matrix_MultVec3f(&sGrip, &hand);
+        Matrix_Pop();
+        hand.x += this->actor.world.pos.x - this->actor.prevPos.x;
+        hand.y += this->actor.world.pos.y - this->actor.prevPos.y;
+        hand.z += this->actor.world.pos.z - this->actor.prevPos.z;
+    }
+
+    switch (sGdfGrabState) {
+        case GDF_GRAB_HELD:
+            // Hanging by the throat from his fist, facing him, legs kicking a little
+            if ((this->actionFunc != BossGanon_Player_Grab) && (this->actionFunc != BossGanon_Player_GrabThrow)) {
+                // Interrupted (hurt, ...): dropped
+                sGdfGrabState = GDF_GRAB_FLYING;
+                sGdfGrabVel.x = sGdfGrabVel.z = 0.0f;
+                sGdfGrabVel.y = 0.0f;
+                BossGanon_Player_GrabRagdoll(actor);
+                break;
+            }
+            actor->world.pos.x = hand.x;
+            actor->world.pos.y = hand.y - sGdfGrabNeck;
+            actor->world.pos.z = hand.z;
+            actor->shape.rot.y = actor->world.rot.y = this->actor.shape.rot.y + 0x8000;
+            actor->shape.rot.z = (s16)(Math_SinS(play->gameplayFrames * 0x1800) * 0x300);
+            actor->shape.rot.x = 0;
+            actor->focus.pos = hand;
+            break;
+
+        case GDF_GRAB_FLYING:
+            if (GdfRagdoll_State(actor) != 0) {
+                // A ragdoll: tumbling through the air, the slam where it first hits the ground, then sliding and
+                // flopping until it lies still
+                sGdfGrabFlyTimer++;
+                if (GdfRagdoll_Step(play)) {
+                    GdfRagdoll_Anchor(play, &actor->world.pos);
+                    BossGanon_Player_GrabSlam(play, actor, &this->actor);
+                    sGdfGrabLanded = true;
+                }
+                if (GdfRagdoll_State(actor) == 2) {
+                    GdfRagdoll_Anchor(play, &actor->world.pos);
+                    actor->shape.rot.x = actor->world.rot.x = 0;
+                    actor->shape.rot.z = actor->world.rot.z = 0;
+                    actor->velocity.x = actor->velocity.y = actor->velocity.z = 0.0f;
+                    actor->speed = 0.0f;
+                    actor->prevPos = actor->world.pos;
+                    actor->focus.pos = actor->world.pos;
+                    if (((sGdfGrabFlyTimer > 20) && (GdfRagdoll_MaxSpeed() < 0.8f)) || (sGdfGrabFlyTimer > 90)) {
+                        if (!sGdfGrabLanded) {
+                            BossGanon_Player_GrabSlam(play, actor, &this->actor);
+                        }
+                        sGdfGrabState = GDF_GRAB_DOWN;
+                        sGdfGrabTimer = GDF_GRAB_DOWN_FRAMES;
+                    }
+                    break;
+                }
+                if (GdfRagdoll_State(actor) == 1) {
+                    break; // (built when it's next drawn)
+                }
+                // (it couldn't be built: the old throw)
+            }
+            actor->world.pos.x += sGdfGrabVel.x;
+            actor->world.pos.y += sGdfGrabVel.y;
+            actor->world.pos.z += sGdfGrabVel.z;
+            sGdfGrabVel.y -= 2.5f;
+            if (!sGdfGrabIsBoss) {
+                Math_ApproachS(&actor->shape.rot.x, -0x4000, 2, 0x1800); // thrown over onto their back
+            }
+            actor->shape.rot.z = 0;
+            probe = actor->world.pos;
+            probe.y += 60.0f;
+            floorY = BgCheck_EntityRaycastFloor1(&play->colCtx, &poly, &probe);
+            if (floorY <= BGCHECK_Y_MIN) {
+                floorY = this->playerFloorY;
+            }
+            if (actor->world.pos.y <= floorY) {
+                // The slam
+                Vec3f zero = { 0.0f, 0.0f, 0.0f };
+
+                actor->world.pos.y = floorY;
+                actor->shape.rot.x = sGdfGrabIsBoss ? 0 : -0x4000;
+                Actor_RequestQuakeAndRumble(&this->actor, play, sGdfGrabIsBoss ? 6 : 4, sGdfGrabIsBoss ? 20 : 12);
+                if (sGdfGrabIsBoss) {
+                    Actor_SpawnFloorDustRing(play, actor, &actor->world.pos, 80.0f, 16, 10.0f, 800, 40, true);
+                    Audio_PlayActorSound2(actor, NA_SE_EV_STONE_BOUND);
+                }
+                Audio_PlayActorSound2(actor, NA_SE_IT_HAMMER_HIT);
+                Audio_PlayActorSound2(actor, NA_SE_PL_BODY_HIT);
+                Actor_SpawnFloorDustRing(play, actor, &actor->world.pos, 30.0f, 12, 6.0f, 500, 20, true);
+                EffectSsHitMark_SpawnFixedScale(play, 0, &actor->world.pos);
+                (void)zero;
+                sGdfGrabState = GDF_GRAB_DOWN;
+                sGdfGrabTimer = GDF_GRAB_DOWN_FRAMES;
+            }
+            actor->prevPos = actor->world.pos;
+            actor->focus.pos = actor->world.pos;
+            break;
+
+        case GDF_GRAB_DOWN:
+            // Lying there, then up again (a monster takes the blow as it comes to)
+            if (GdfRagdoll_State(actor) == 2) { // limp, settling where it lies
+                GdfRagdoll_Step(play);
+                GdfRagdoll_Anchor(play, &actor->world.pos);
+                actor->prevPos = actor->world.pos;
+                actor->focus.pos = actor->world.pos;
+            }
+            if (--sGdfGrabTimer <= 0) {
+                Vec3f pos = actor->world.pos;
+
+                BossGanon_Player_GrabRelease(play);
+                if (sGdfGrabIsBoss) {
+                    // A boss: as it comes to, his blow lands on it through its own damage (for a few frames, so it
+                    // meets it once it's taking hits again), and for a while it counts as hit by whatever weapon it
+                    // needs (the hookshot for Morpha's core, the mirror shield for Twinrova, ...: see
+                    // BossGanon_Player_AuraReaches)
+                    sGdfBossSlam = actor;
+                    sGdfBossSlamHit = 8;
+                    sGdfBossSlamWindow = (s16)GdfTune("grab.boss_window", 40.0f);
+                } else if (sGdfGrabIsEnemy && (actor->colChkInfo.health > 0)) {
+                    // Monsters are hurt badly: most of their health goes in the slam, and the blow that lands as
+                    // they come to finishes the weaker ones (people just pick themselves up and dust themselves off)
+                    actor->colChkInfo.health = MAX(actor->colChkInfo.health - 6, 1);
+                    this->collider.dim.radius = 50;
+                    this->collider.dim.height = 80;
+                    this->collider.dim.yShift = 0;
+                    this->collider.dim.pos.x = (s16)pos.x;
+                    this->collider.dim.pos.y = (s16)(pos.y - 20.0f);
+                    this->collider.dim.pos.z = (s16)pos.z;
+                    BossGanon_Player_SetAT(this, play);
+                } else {
+                    Actor_SpawnFloorDustRing(play, actor, &pos, 20.0f, 6, 3.0f, 300, 15, false);
+                }
+            }
+            break;
+    }
 }
 
-// Play as Ganondorf (2S2H): from the part of the file around the Gerudo intro
-void BossGanon_Player_Climb(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+// Link is showing an item he got: the item-get itself, or a cutscene holding it up (with no item-get state)
+static s32 BossGanon_Player_ShowingItem(PlayState* play) {
+    Player* player = GET_PLAYER(play);
+
+    return ((player->stateFlags1 & PLAYER_STATE1_GETTING_ITEM) && (player->unk_862 != 0)) ||
+           ((player->unk_862 > 0) && ((player->stateFlags1 & PLAYER_STATE1_IN_ITEM_CS) || (player->csAction != 0) ||
+                                      (play->csCtx.state != CS_STATE_IDLE)));
+}
+void BossGanon_Player_ItemGet(BossGanon* this, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+    bool gettingItem = BossGanon_Player_ShowingItem(play);
+
+    if (sGdfHoldUpTimer > 0) {
+        sGdfHoldUpTimer--;
+    }
+    if ((!gettingItem && (sGdfHoldUpTimer <= 0)) || this->playerHidden) {
+        sGdfHoldUpTimer = 0;
+        BossGanon_Player_SetupFloat(this, play);
+        return;
+    }
+
+    SkelAnime_Update(&this->skelAnime);
+    this->playerWalkWeight = 0.0f;
+    Math_ApproachF(&this->playerItemWeight, 1.0f, 1.0f, 0.2f);
+    BossGanon_Player_BlendArm(this, GDF_LEFT_ARM_LIMB, sGdfItemPoses[0], this->playerItemWeight);
+    BossGanon_Player_BlendArm(this, GDF_RIGHT_ARM_LIMB, sGdfItemPoses[1], this->playerItemWeight);
+
+    sCape->backPush = -2.0f;
+    sCape->backSwayMagnitude = 0.25f;
+    sCape->sideSwayMagnitude = -1.0f;
+    sCape->minDist = 0.0f;
 }
 
-void BossGanon_Player_DrawIntroProps(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-}
+void BossGanon_Player_SetupLaugh(BossGanon* this, PlayState* play) {
+    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+    this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfRaiseHandStartAnim);
+    Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfRaiseHandStartAnim, -5.0f);
+    this->actionFunc = BossGanon_Player_Laugh;
+    this->unk_1C2 = 0;
+    this->timers[0] = 75;
+    this->handLightBallScale = 0.0f;
+    this->playerBtnHeld = 0;
+    this->triforceType = GDF_TRIFORCE_DORF;
 
-static void BossGanon_Player_DrawOrgan(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-}
+    if (this->fwork[GDF_TRIFORCE_PRIM_A] <= 0.0f) {
+        this->fwork[GDF_TRIFORCE_SCALE] = 10.0f;
+        this->fwork[GDF_TRIFORCE_PRIM_B] = 255.0f;
+        this->fwork[GDF_TRIFORCE_ENV_G] = 100.0f;
+    }
 
-void BossGanon_Player_GrabThrow(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+    BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_LAUGH);
 }
 
 void BossGanon_Player_Laugh(BossGanon* this, PlayState* play) {
@@ -7466,85 +13690,410 @@ void BossGanon_Player_Laugh(BossGanon* this, PlayState* play) {
     }
 }
 
-void BossGanon_Player_LedgeClimb(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+// ------------------------------------------------------------------------------------------------
+// SoH: "Play as Ganondorf", L3: his organ rises out of the ground and he plays Ganondorf's Theme
+// ------------------------------------------------------------------------------------------------
+
+// In his intro Ganondorf sits at (0, 112, -333) facing +z, and the organ is drawn at the room origin.
+#define GDF_ORGAN_SEAT_HEIGHT 112.0f
+#define GDF_ORGAN_SEAT_DIST 333.0f
+// CRC64 of "overlays/ovl_En_Ganon_Organ/sRoomCarpetTex". The organ model also contains the long carpet of his
+// chamber. The carpet on the raised stone slab (its top, the steps and the hanging part behind the organ) stays, so
+// he has something to stand on; the flat run of carpet beyond the slab, across the chamber floor, is left out. That
+// run is the one batch of carpet vertices loaded from this byte offset of the organ's vertex data.
+#define GDF_ORGAN_CARPET_TEX_HASH 0x556DB73EBD8DB734ULL
+#define GDF_ORGAN_CARPET_RUN_VTX_OFFSET 0x2C0
+#define GDF_ORGAN_VTX_PATH "__OTR__overlays/ovl_En_Ganon_Organ/ovl_En_Ganon_OrganVtx_0019E8"
+
+static s32 BossGanon_Player_IsTwoPartGfx(u8 opcode) {
+    return (opcode == G_SETTIMG_OTR_HASH) || (opcode == G_DL_OTR_HASH) || (opcode == G_VTX_OTR_HASH) ||
+           (opcode == G_BRANCH_Z_OTR) || (opcode == G_MARKER) || (opcode == G_MTX_OTR) || (opcode == G_MOVEMEM_OTR);
 }
 
-void BossGanon_Player_SetupLaugh(BossGanon* this, PlayState* play) {
-    BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
-    this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfRaiseHandStartAnim);
-    Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfRaiseHandStartAnim, -5.0f);
-    this->actionFunc = BossGanon_Player_Laugh;
-    this->unk_1C2 = 0;
-    this->timers[0] = 75;
-    this->handLightBallScale = 0.0f;
-    this->playerBtnHeld = 0;
-    this->triforceType = GDF_TRIFORCE_DORF;
+// Copy of sRoomOrganAndFloorDL without the carpet beyond the stone slab
+static Gfx* BossGanon_Player_BuildOrganDL(PlayState* play) {
+    Gfx* src = ResourceMgr_LoadGfxByName(sRoomOrganAndFloorDL);
+    Gfx* dst;
+    s32 count = 0;
+    s32 i;
+    u8 isCarpet = false;
+    u8 isCarpetRun = false;
 
-    if (this->fwork[GDF_TRIFORCE_PRIM_A] <= 0.0f) {
-        this->fwork[GDF_TRIFORCE_SCALE] = 10.0f;
-        this->fwork[GDF_TRIFORCE_PRIM_B] = 255.0f;
-        this->fwork[GDF_TRIFORCE_ENV_G] = 100.0f;
+    if (src == NULL) {
+        return NULL;
     }
 
-    Audio_PlayActorSound2(&this->actor, BossGanon_Player_Voice(NA_SE_EN_GANON_LAUGH));
+    // Find the end, stepping over the second half of two-part commands
+    while (count < 4096) {
+        u8 opcode = (u8)(src[count].words.w0 >> 24);
+
+        if (opcode == G_ENDDL) {
+            break;
+        }
+        count += BossGanon_Player_IsTwoPartGfx(opcode) ? 2 : 1;
+    }
+    if (count >= 4096) {
+        return NULL;
+    }
+
+    dst = Graph_Alloc(play->state.gfxCtx, (count + 1) * sizeof(Gfx));
+
+    for (i = 0; i <= count; i++) {
+        u8 opcode = (u8)(src[i].words.w0 >> 24);
+
+        dst[i] = src[i];
+
+        if (BossGanon_Player_IsTwoPartGfx(opcode)) {
+            dst[i + 1] = src[i + 1];
+
+            if (opcode == G_SETTIMG_OTR_HASH) {
+                u64 hash = ((u64)(u32)src[i + 1].words.w0 << 32) | (u64)(u32)src[i + 1].words.w1;
+                isCarpet = (hash == GDF_ORGAN_CARPET_TEX_HASH);
+            } else if (opcode == G_VTX_OTR_HASH) {
+                uintptr_t offset = src[i].words.w1;
+
+                // Once the real organ has been drawn, the renderer has replaced the offset with a pointer
+                if (offset > 0xFFFFF) {
+                    Vtx* base = ResourceMgr_LoadVtxByName(GDF_ORGAN_VTX_PATH);
+
+                    offset = (base != NULL) ? (offset - (uintptr_t)base) : 0;
+                }
+                isCarpetRun = (offset == GDF_ORGAN_CARPET_RUN_VTX_OFFSET);
+            }
+            i++;
+            continue;
+        }
+
+        if (isCarpet && isCarpetRun && ((opcode == G_TRI1) || (opcode == G_TRI2) || (opcode == G_QUAD))) {
+            dst[i].words.w0 = (uintptr_t)G_NOOP << 24;
+            dst[i].words.w1 = 0;
+        }
+    }
+
+    return dst;
 }
 
-void BossGanon_Player_SetupLedgeClimb(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+// The ocarina as Ganondorf finds it: his organ (the tower's own model) in miniature, held up and spinning wherever the
+// game shows the ocarina (a found item, a randomizer check). Only the organ: the floor, slab and carpet it stands on in
+// his chamber are left out (every batch of vertices lying at floor level). organ_item.scale / .yaw / .y tune it.
+s32 BossGanon_Player_DrawOrganItem(PlayState* play) {
+    Gfx* src;
+    Gfx* dst;
+    Gfx* emptyDL;
+    Vtx* base;
+    s32 count = 0;
+    s32 i;
+    u8 skip = false;
+    f32 scale = GdfTune("organ_item.scale", 0.06f);
+
+    if ((GdfTune("organ_item.on", 1.0f) == 0.0f) || ((src = ResourceMgr_LoadGfxByName(sRoomOrganAndFloorDL)) == NULL) ||
+        ((base = ResourceMgr_LoadVtxByName(GDF_ORGAN_VTX_PATH)) == NULL)) {
+        return false;
+    }
+    while (count < 4096) {
+        u8 opcode = (u8)(src[count].words.w0 >> 24);
+
+        if (opcode == G_ENDDL) {
+            break;
+        }
+        count += BossGanon_Player_IsTwoPartGfx(opcode) ? 2 : 1;
+    }
+    if (count >= 4096) {
+        return false;
+    }
+    dst = Graph_Alloc(play->state.gfxCtx, (count + 1) * sizeof(Gfx));
+    for (i = 0; i <= count; i++) {
+        u8 opcode = (u8)(src[i].words.w0 >> 24);
+
+        dst[i] = src[i];
+        if (BossGanon_Player_IsTwoPartGfx(opcode)) {
+            dst[i + 1] = src[i + 1];
+            if (opcode == G_VTX_OTR_HASH) {
+                uintptr_t offset = src[i].words.w1;
+                s32 n = (s32)((src[i].words.w0 >> 12) & 0xFF);
+                s32 k;
+
+                if (offset > 0xFFFFF) {
+                    offset -= (uintptr_t)base;
+                }
+                // (a batch at floor level: the chamber's floor, slab, steps and carpet)
+                skip = (offset < 800 * sizeof(Vtx)) && (n > 0);
+                for (k = 0; skip && (k < n) && ((offset / sizeof(Vtx)) + k < 800); k++) {
+                    if (base[(offset / sizeof(Vtx)) + k].v.ob[1] > (s16)GdfTune("organ_item.floor_y", 60.0f)) {
+                        skip = false;
+                    }
+                }
+            }
+            i++;
+            continue;
+        }
+        if (skip && ((opcode == G_TRI1) || (opcode == G_TRI2) || (opcode == G_QUAD))) {
+            dst[i].words.w0 = (uintptr_t)G_NOOP << 24;
+            dst[i].words.w1 = 0;
+        }
+    }
+
+    emptyDL = Graph_Alloc(play->state.gfxCtx, sizeof(Gfx));
+    gSPEndDisplayList(emptyDL);
+
+    OPEN_DISPS(play->state.gfxCtx);
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    gSPSegment(POLY_OPA_DISP++, 0x08, emptyDL);
+    gSPSegment(POLY_OPA_DISP++, 0x09, emptyDL);
+    Matrix_Push();
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+    Matrix_RotateY(BINANG_TO_RAD((s16)GdfTune("organ_item.yaw", 0.0f)), MTXMODE_APPLY);
+    // (its middle: the organ stands about (0, 230, -330) in his chamber)
+    Matrix_Translate(0.0f, -GdfTune("organ_item.y", 230.0f), 330.0f, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_OPA_DISP++, dst);
+    Matrix_Pop();
+    CLOSE_DISPS(play->state.gfxCtx);
+    return true;
 }
 
-void BossGanon_Player_SetupOrgan(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
+static void BossGanon_Player_DrawOrgan(BossGanon* this, PlayState* play) {
+    Gfx* organDL;
+    Gfx* emptyDL;
+
+    if (this->playerOrganSink >= GDF_ORGAN_SINK_DEPTH) {
+        return;
+    }
+
+    organDL = BossGanon_Player_BuildOrganDL(play);
+    if (organDL == NULL) {
+        return;
+    }
+
+    emptyDL = Graph_Alloc(play->state.gfxCtx, sizeof(Gfx));
+    gSPEndDisplayList(emptyDL);
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    // Used by the organ actor to fade parts of the room, not needed here
+    gSPSegment(POLY_OPA_DISP++, 0x08, emptyDL);
+    gSPSegment(POLY_OPA_DISP++, 0x09, emptyDL);
+
+    // Keep Ganondorf's own matrix (with his 0.01 scale) for when he's drawn right after this
+    Matrix_Push();
+    Matrix_Translate(this->playerOrganPos.x, this->playerOrganPos.y - this->playerOrganSink, this->playerOrganPos.z,
+                     MTXMODE_NEW);
+    Matrix_RotateY(BINANG_TO_RAD(this->playerOrganYaw), MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_OPA_DISP++, organDL);
+    Matrix_Pop();
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void BossGanon_Player_StartOrganMusic(BossGanon* this) {
+    if (!this->playerOrganMusic) {
+        this->playerPrevBgm = func_800FA0B4(SEQ_PLAYER_BGM_MAIN);
+        Audio_QueueSeqCmd(SEQ_PLAYER_BGM_MAIN << 24 | NA_BGM_GANON_TOWER);
+        this->playerOrganMusic = true;
+    }
 }
 
 void BossGanon_Player_StopOrganMusic(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-}
+    u16 prev = this->playerPrevBgm;
 
-void BossGanon_Player_TridentSpin(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-}
-
-void BossGanon_Player_TridentThrow(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-}
-
-s32 BossGanon_Player_TryGrab(BossGanon* this, PlayState* play) {
-    // Play as Ganondorf (2S2H): not ported yet
-    return 0;
-}
-
-// Play as Ganondorf (2S2H): the boss fight's own actions and his item pose aren't in this port; they're only
-// compared against
-void BossGanon_ChargeBigMagic(BossGanon* this, PlayState* play) {
-}
-void BossGanon_PoundFloor(BossGanon* this, PlayState* play) {
-}
-void BossGanon_LightBall_Update(Actor* thisx, PlayState* play) {
-}
-void BossGanon_Player_ItemGet(BossGanon* this, PlayState* play) {
-}
-
-// His voice lines from Ocarina of Time (GanondorfVoice.cpp); the rest of his sounds as they are. Without oot.o2r's
-// samples (or with the Voice option off), Majora's Mask stand-ins: Igos du Ikana's voice.
-void PlayerGdf_PlaySfx(Actor* actor, u16 sfxId) {
-    static const u16 sStandIns[GDF_VOICE_MAX] = {
-        NA_SE_EN_BOSU_LAUGH,  NA_SE_EN_BOSU_LAUGH,  NA_SE_EN_BOSU_DAMAGE,     NA_SE_EN_BOSU_DAMAGE,
-        NA_SE_EN_BOSU_ATTACK, NA_SE_EN_BOSU_ATTACK, NA_SE_EN_BOSU_SWORD,      NA_SE_EN_IRONNACK_HIT_GND,
-        NA_SE_EN_BOSU_STAND,  NA_SE_EN_BOSU_SIT,    NA_SE_EN_BOSU_DEAD_VOICE, NA_SE_EN_BOSU_ATTACK,
-    };
-
-    if ((sfxId & 0xFF00) == GDF_VOICE_SFX_BASE) {
-        s32 line = sfxId & 0xFF;
-
-        if ((line < GDF_VOICE_MAX) && !GanondorfVoice_Play(line, &actor->projectedPos)) {
-            Actor_PlaySfx(actor, sStandIns[line]);
-        }
+    if (!this->playerOrganMusic) {
         return;
     }
-    Actor_PlaySfx(actor, sfxId);
+    this->playerOrganMusic = false;
+
+    if ((prev & 0xFF) == NA_BGM_NATURE_AMBIENCE) {
+        Audio_PlayAmbience(play->sceneSequences.ambienceId);
+    } else if ((prev == NA_BGM_DISABLED) || ((prev & 0xFF) == 0xFF)) {
+        Audio_QueueSeqCmd(NA_BGM_STOP);
+    } else {
+        Audio_QueueSeqCmd(SEQ_PLAYER_BGM_MAIN << 24 | prev);
+    }
 }
+
+void BossGanon_Player_SetupOrgan(BossGanon* this, PlayState* play) {
+    Player* player = GET_PLAYER(play);
+
+    this->actionFunc = BossGanon_Player_Organ;
+    this->unk_1C2 = 0;
+    this->playerBtnHeld = 0;
+    this->handLightBallScale = 0.0f;
+
+    // A new spot, unless the last organ hasn't finished sinking yet
+    if (this->playerOrganSink >= GDF_ORGAN_SINK_DEPTH - 1.0f) {
+        // He plays with his back to the camera, so the organ appears in front of Link
+        this->playerOrganYaw = player->actor.shape.rot.y + 0x8000;
+        this->playerOrganPos.x = player->actor.world.pos.x + (Math_SinS(this->playerOrganYaw) * GDF_ORGAN_SEAT_DIST);
+        this->playerOrganPos.y = player->actor.world.pos.y;
+        this->playerOrganPos.z = player->actor.world.pos.z + (Math_CosS(this->playerOrganYaw) * GDF_ORGAN_SEAT_DIST);
+    }
+
+    Animation_MorphToLoop(&this->skelAnime, &gGanondorfFloatAnim, -5.0f);
+    Actor_RequestQuakeAndRumble(&this->actor, play, 6, 20);
+}
+
+// ---- The Hero's intro at the tower top (GanondorfHeroLink.cpp drives it) ----
+// The tower's own scene with the roles swapped: Ganondorf at the tower's organ, playing, as the Hero walks in; he stops,
+// stands, and (phase 3, back to his own floating) rises into the middle laughing
+static s32 sGdfHeroIntroPhase = -1;
+void BossGanon_Player_HeroIntro(BossGanon* this, PlayState* play);
+
+void BossGanon_Player_HeroIntro(BossGanon* this, PlayState* play) {
+    SkelAnime_Update(&this->skelAnime);
+    // On the tower organ's bench, his back to the room (the organ, its keys at -z, is the room's own). As in the
+    // game's own intro his yaw is 0: the organ animations turn him to the keys themselves
+    this->actor.world.pos.x = 0.0f;
+    this->actor.world.pos.y = GDF_ORGAN_SEAT_HEIGHT;
+    this->actor.world.pos.z = -GDF_ORGAN_SEAT_DIST;
+    this->actor.shape.rot.y = this->actor.world.rot.y = (s16)GdfTune("hero.intro_organ_yaw", 0.0f);
+    this->actor.yawTowardsPlayer = this->actor.shape.rot.y;
+    Math_ApproachF(&this->actor.shape.yOffset, (sGdfHeroIntroPhase >= 2) ? 0.0f : -7000.0f, 0.3f, 700.0f);
+    sCape->backPush = -3.0f;
+    sCape->backSwayMagnitude = 0.25f;
+    sCape->sideSwayMagnitude = -3.0f;
+    sCape->minDist = 20.0f;
+}
+
+// Close-up camera while he plays: as if a phone were lying on the keys a little to his right, looking up at him
+#define GDF_ORGAN_CAM_SIDE 75.0f    // organ space: he faces the keys along -z, so +x is his right
+#define GDF_ORGAN_CAM_HEIGHT 150.0f // above the keyboard (y 110), level with his chest
+#define GDF_ORGAN_CAM_Z -405.0f     // just past the keys (z -397 to -373), in front of the pipes; he sits at z -333
+
+static void BossGanon_Player_ReleaseOrganCam(BossGanon* this, PlayState* play) {
+    if (this->playerOrganCam != 0) {
+        Play_ChangeCameraStatus(play, CAM_ID_MAIN, CAM_STATUS_ACTIVE);
+        Play_ClearCamera(play, this->playerOrganCam);
+        this->playerOrganCam = 0;
+    }
+}
+
+// Organ space (the organ model's own coordinates) to the world
+static void BossGanon_Player_OrganToWorld(BossGanon* this, f32 x, f32 y, f32 z, Vec3f* out) {
+    f32 s = Math_SinS(this->playerOrganYaw);
+    f32 c = Math_CosS(this->playerOrganYaw);
+
+    out->x = this->playerOrganPos.x + (x * c) + (z * s);
+    out->y = this->playerOrganPos.y - this->playerOrganSink + y;
+    out->z = this->playerOrganPos.z - (x * s) + (z * c);
+}
+
+static void BossGanon_Player_UpdateOrganCam(BossGanon* this, PlayState* play) {
+    u8 closeUp = CVarGetInteger(CVAR_PLAY_AS_GDF("OrganCamera"), 1);
+    Vec3f eye;
+    Vec3f at;
+
+    // As his ocarina the game's own ocarina close-up would sit inside his legs (it's made for Link's height), so the
+    // organ always gets its own camera then: the close-up, or with that off a wide shot from behind his right
+    // A song can start a cutscene (the Door of Time, Darunia's dance): the cutscene owns the camera from then on
+    if ((!closeUp && !this->playerOrganOcarina) || this->playerHidden || (play->csCtx.state != CS_STATE_IDLE)) {
+        BossGanon_Player_ReleaseOrganCam(this, play);
+        return;
+    }
+    if (this->playerOrganCam == 0) {
+        this->playerOrganCam = Play_CreateSubCamera(play);
+        if (this->playerOrganCam == 0) {
+            return;
+        }
+        Play_ChangeCameraStatus(play, CAM_ID_MAIN, CAM_STATUS_WAIT);
+        Play_ChangeCameraStatus(play, this->playerOrganCam, CAM_STATUS_ACTIVE);
+    }
+
+    // Where the organ ends up, so the camera is already in place while it rises
+    if (closeUp) {
+        BossGanon_Player_OrganToWorld(this, GDF_ORGAN_CAM_SIDE, GDF_ORGAN_CAM_HEIGHT, GDF_ORGAN_CAM_Z, &eye);
+        eye.y += this->playerOrganSink;
+        // His face: unk_208 is where his eyes are drawn (body part 2, used before, is his pelvis)
+        at = this->unk_208;
+        at.y -= 10.0f;
+    } else {
+        BossGanon_Player_OrganToWorld(this, 170.0f, 210.0f, -110.0f, &eye);
+        BossGanon_Player_OrganToWorld(this, 0.0f, 150.0f, -380.0f, &at);
+        eye.y += this->playerOrganSink;
+        at.y += this->playerOrganSink;
+    }
+    Play_CameraSetAtEye(play, this->playerOrganCam, &at, &eye);
+    Play_CameraSetFov(play, this->playerOrganCam, 70.0f);
+}
+
+void BossGanon_Player_Organ(BossGanon* this, PlayState* play) {
+    Input* input = &play->state.input[0];
+
+    SkelAnime_Update(&this->skelAnime);
+
+    this->actor.yawTowardsPlayer = this->playerOrganYaw;
+    Math_ApproachF(&this->actor.world.pos.y, this->playerOrganPos.y + GDF_ORGAN_SEAT_HEIGHT, 0.2f, 10.0f);
+    // Seated on the bench: his intro lowers the model by 70 with this offset
+    Math_ApproachF(&this->actor.shape.yOffset, -7000.0f, 0.3f, 700.0f);
+
+    sCape->backPush = -3.0f;
+    sCape->backSwayMagnitude = 0.25f;
+    sCape->sideSwayMagnitude = -3.0f;
+    sCape->minDist = 20.0f;
+
+    switch (this->unk_1C2) {
+        case 0: // the organ rises
+            BossGanon_Player_UpdateOrganCam(this, play);
+            // Rises silently, then slams into place
+            Math_ApproachZeroF(&this->playerOrganSink, 1.0f, 25.0f);
+
+            if (this->playerOrganSink == 0.0f) {
+                Audio_PlayActorSound2(&this->actor, NA_SE_EV_STONE_BOUND);
+                BossGanon_Player_Say(&this->actor, NA_SE_EN_GANON_HIT_GND_IMP);
+                Actor_RequestQuakeAndRumble(&this->actor, play, 6, 12);
+                BossGanon_SetAnimationObject(this, play, OBJECT_GANON_ANIME2);
+                Animation_MorphToLoop(&this->skelAnime, &gGanondorfPlayOrganAnim, -5.0f);
+                // As his ocarina, the songs are the music
+                if (!this->playerOrganOcarina) {
+                    BossGanon_Player_StartOrganMusic(this);
+                }
+                this->unk_1C2 = 1;
+            }
+            break;
+
+        case 1: // playing, until L3, B or A (as his ocarina: until Link puts it away)
+            BossGanon_Player_UpdateOrganCam(this, play);
+            // As his ocarina: nothing played for a while (organ.idle_theme seconds, 10), and he plays his theme. A note
+            // (A or a C-button), or the song player, stops it, and the wait starts over.
+            if (this->playerOrganOcarina) {
+                static s32 sIdleFrames = 0;
+                f32 wait = GdfTune("organ.idle_theme", 10.0f);
+
+                if (CHECK_BTN_ANY(input->press.button, BTN_A | BTN_CUP | BTN_CDOWN | BTN_CLEFT | BTN_CRIGHT) ||
+                    GanondorfSongs_IsSongPlaying() || (wait <= 0.0f)) {
+                    sIdleFrames = 0;
+                    BossGanon_Player_StopOrganMusic(this, play);
+                } else if (++sIdleFrames >= (s32)(wait * 20.0f)) {
+                    BossGanon_Player_StartOrganMusic(this);
+                }
+            }
+            if (this->playerOrganOcarina ? !(GET_PLAYER(play)->stateFlags2 & PLAYER_STATE2_OCARINA_PLAYING)
+                                         : (CHECK_BTN_ANY(input->press.button, BTN_B | BTN_A) ||
+                                            PlayAsGanondorf_OrganButtonPressed() ||
+                                            !BossGanon_Player_CanStartAttack(this, play))) {
+                this->fwork[GDF_FWORK_1] = Animation_GetLastFrame(&gGanondorfStopPlayingOrganAnim);
+                Animation_MorphToPlayOnce(&this->skelAnime, &gGanondorfStopPlayingOrganAnim, -5.0f);
+                BossGanon_Player_StopOrganMusic(this, play);
+                BossGanon_Player_ReleaseOrganCam(this, play);
+                this->unk_1C2 = 2;
+            }
+            break;
+
+        case 2: // stops, then the organ sinks again
+            if (Animation_OnFrame(&this->skelAnime, this->fwork[GDF_FWORK_1])) {
+                BossGanon_Player_SetupFloat(this, play);
+            }
+            break;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// SoH: "Play as Ganondorf", Invasion mode: another player's Ganondorf on this screen. He's drawn exactly as the
+// player-controlled one (cape, sword, hands), but all he does is take his pose from the network every frame.
+// ------------------------------------------------------------------------------------------------
+
+// What his cape, glows, aura and organ are doing, packed into numbers (and back), in this order
+#define GDF_FX_SHOCK 48 // 18 shock sizes from here
 
 // The fireball ring's balls burn: flames licking up and trailing off them
 static void BossGanon_FireballFlames(PlayState* play, Vec3f* pos, s16 frame) {
@@ -7567,6 +14116,28 @@ static void BossGanon_Player_SetupPacified(BossGanon* this, PlayState* play) {
 }
 
 static void BossGanon_Player_Pacified(BossGanon* this, PlayState* play) {
+}
+void BossGanon_LightBall_Update(Actor* thisx, PlayState* play) {
+}
+
+// His voice lines from Ocarina of Time (GanondorfVoice.cpp); the rest of his sounds as they are. Without oot.o2r's
+// samples (or with the Voice option off), Majora's Mask stand-ins: Igos du Ikana's voice.
+void PlayerGdf_PlaySfx(Actor* actor, u16 sfxId) {
+    static const u16 sStandIns[GDF_VOICE_MAX] = {
+        NA_SE_EN_BOSU_LAUGH,  NA_SE_EN_BOSU_LAUGH,  NA_SE_EN_BOSU_DAMAGE,     NA_SE_EN_BOSU_DAMAGE,
+        NA_SE_EN_BOSU_ATTACK, NA_SE_EN_BOSU_ATTACK, NA_SE_EN_BOSU_SWORD,      NA_SE_EN_IRONNACK_HIT_GND,
+        NA_SE_EN_BOSU_STAND,  NA_SE_EN_BOSU_SIT,    NA_SE_EN_BOSU_DEAD_VOICE, NA_SE_EN_BOSU_ATTACK,
+    };
+
+    if ((sfxId & 0xFF00) == GDF_VOICE_SFX_BASE) {
+        s32 line = sfxId & 0xFF;
+
+        if ((line < GDF_VOICE_MAX) && !GanondorfVoice_Play(line, &actor->projectedPos)) {
+            Actor_PlaySfx(actor, sStandIns[line]);
+        }
+        return;
+    }
+    Actor_PlaySfx(actor, sfxId);
 }
 
 // ================================================================================================
@@ -7655,11 +14226,6 @@ void BossGanon_PlayerBigMagic_Update(Actor* thisx, PlayState* play) {
     BossGanon_PlayerBigMagic_Update_Impl(thisx, play);
 }
 
-// z_collision_check.c: his attacks carry every damage type and go through every defense, like Majora's
-s32 BossGanon_IsPlayerAttack(Actor* actor) {
-    return (actor != NULL) && (actor->id == ACTOR_PLAYER_GDF);
-}
-
 // PlayAsGanondorf.cpp: Link is in a state where he can start something (levitating, say)
 s32 PlayerGdf_CanAct(Actor* thisx) {
     BossGanon* this = (BossGanon*)thisx;
@@ -7671,15 +14237,3 @@ s32 PlayerGdf_CanAct(Actor* thisx) {
 s32 PlayerGdf_IsHidden(Actor* thisx) {
     return (thisx != NULL) && ((BossGanon*)thisx)->playerHidden;
 }
-
-ActorProfile Player_Gdf_Profile = {
-    /**/ ACTOR_PLAYER_GDF,
-    /**/ ACTORCAT_MISC,
-    /**/ FLAGS,
-    /**/ GAMEPLAY_KEEP, // his files are read by name from oot.o2r, no object to load
-    /**/ sizeof(BossGanon),
-    /**/ BossGanon_Init,
-    /**/ BossGanon_Destroy,
-    /**/ BossGanon_Update,
-    /**/ BossGanon_Draw,
-};

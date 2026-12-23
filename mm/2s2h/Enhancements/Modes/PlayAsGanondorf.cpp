@@ -30,6 +30,9 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
 #include "GanondorfVoice.h"
+#include "GanondorfTuning.h"
+#include <SDL2/SDL.h>
+#include "2s2h/BenGui/Notification.h"
 
 extern "C" {
 #include "variables.h"
@@ -39,6 +42,7 @@ extern "C" {
 s32 PlayerGdf_IsHidden(Actor* thisx);
 s32 PlayerGdf_CanAct(Actor* thisx);
 s32 BossGanon_Player_IsBusy(Actor* thisx);
+s32 BossGanon_Player_InStance(void);
 }
 
 #define CVAR_PLAY_AS_GANONDORF(var) "gModes.PlayAsGanondorf." var
@@ -61,6 +65,12 @@ static const char* sGdfPrefixes[] = {
     "overlays/ovl_En_Ganon_Mant/",  // his cape's texture
     "overlays/ovl_Boss_Ganon/",     // light ball, lightning and vortex models
     "overlays/ovl_Boss_Ganon2/",    // Ganon's effects
+    "overlays/ovl_En_Ganon_Organ/", // his organ (L3)
+    "objects/object_fd/",           // the Fire Mantle's mane (Volvagia's)
+    "objects/object_tw/",           // the Ice and Fire Mantles' sparkle (Twinrova's)
+    "objects/object_spot00_objects/", // the mantles' clasp chain (the drawbridge's)
+    // (not object_ik or object_ma1, his Iron Knuckle armour and Malon's locket: Majora's Mask has objects by those
+    // names, and the looks they're for come with Ocarina of Time's tunics, which Termina hasn't got)
 };
 
 static bool IsGanondorfFile(const std::string& path) {
@@ -252,13 +262,63 @@ extern "C" s32 PlayAsGanondorf_IsLevitating(void) {
     return sLevitating;
 }
 
-// Not ported yet: the organ, Ganon and his crawlspace flame
-extern "C" s32 PlayAsGanondorf_UseOrganOcarina(void) {
+// The controller's stick clicks (not N64 buttons): read straight from the controllers
+static bool IsControllerButtonHeld(SDL_GameControllerButton button) {
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        if (!SDL_IsGameController(i)) {
+            continue;
+        }
+        SDL_GameController* controller = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+        if ((controller != nullptr) && SDL_GameControllerGetButton(controller, button)) {
+            return true;
+        }
+    }
     return false;
 }
 
+static bool IsRightStickClicked() {
+    return IsControllerButtonHeld(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+}
+
+// L3 is his ocarina (he has no C-button items): Link takes it out and Ganondorf plays it on his organ, Majora's Mask's
+// songs and all (the Song of Time can't be done without)
+extern "C" s32 PlayAsGanondorf_UseOrganOcarina(void) {
+    return CVarGetInteger(CVAR_PLAY_AS_GANONDORF("OrganOcarina"), 1);
+}
+
+// L3 clicked this frame (the same answer for every caller within a frame)
 extern "C" s32 PlayAsGanondorf_OrganButtonPressed(void) {
-    return false;
+    static u32 sLastFrame = 0xFFFFFFFF;
+    static bool sHeld = false;
+    static bool sPressed = false;
+
+    if (gPlayState == nullptr) {
+        return false;
+    }
+    if (gPlayState->gameplayFrames != sLastFrame) {
+        bool held = CVarGetInteger(CVAR_PLAY_AS_GANONDORF("L3Organ"), 1) &&
+                    IsControllerButtonHeld(SDL_CONTROLLER_BUTTON_LEFTSTICK);
+
+        sPressed = held && !sHeld;
+        sHeld = held;
+        sLastFrame = gPlayState->gameplayFrames;
+    }
+    return sPressed;
+}
+
+// Ganondorf (not yet Ganon: the beast form isn't in this port) is out
+extern "C" s32 PlayAsGanondorf_IsDorfOut(PlayState* play) {
+    return IsEnabled() && (play != NULL) && (FindPlayerGanondorf(play) != NULL);
+}
+
+// The HUD: no C-button items to show (Ganondorf doesn't use them), and no C-buttons: only the organ's (L3)
+extern "C" s32 PlayAsGanondorf_HideCItems(PlayState* play) {
+    return IsEnabled() && sGdfAssetsMounted && (play != NULL) && (FindPlayerGanondorf(play) != NULL) &&
+           !PlayAsGanondorf_KeepItems() && (GdfTune("hud.hide_c_items", 1.0f) != 0.0f);
+}
+
+extern "C" s32 PlayAsGanondorf_HideCButtons(PlayState* play) {
+    return PlayAsGanondorf_HideCItems(play);
 }
 
 extern "C" s32 PlayAsGanondorf_IsGanonOut(PlayState* play) {
@@ -272,6 +332,18 @@ extern "C" s32 PlayAsGanondorf_IsCrawlFlame(PlayState* play, Player* player) {
 static f32 GetRunSpeedFactor() {
     return CVarGetFloat(CVAR_PLAY_AS_GANONDORF("RunSpeed"), 1.5f) *
            (sSprinting ? CVarGetFloat(CVAR_PLAY_AS_GANONDORF("SprintSpeed"), 1.5f) : 1.0f);
+}
+
+extern "C" void PlayAsGanondorf_StartLevitating(void) {
+    if (gPlayState == NULL) {
+        return;
+    }
+    Player* player = GET_PLAYER(gPlayState);
+
+    sLevitating = true;
+    sSoftLanding = false;
+    sLevitateY = player->actor.world.pos.y;
+    sLevitateSpeed = 0.0f;
 }
 
 static void StopLevitating() {
@@ -349,14 +421,59 @@ static void UpdateLevitation(PlayState* play, Player* player, Actor* gdf) {
     f32 targetSpeed = (stickMagnitude / 60.0f) * 6.0f * GetRunSpeedFactor();
     Math_StepToF(&sLevitateSpeed, targetSpeed, (targetSpeed > sLevitateSpeed) ? 1.5f : 2.0f);
 
-    if (stickMagnitude > 0.0f) {
-        s16 worldYaw = (s16)(Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + stickAngle);
-        Math_ScaledStepToS(&player->actor.shape.rot.y, worldYaw, 0x1800);
+    // Locked on (Z-targeting): he keeps facing the target and the stick moves him around it; otherwise he turns
+    // toward where he goes
+    static s16 sMoveYaw = 0;
+    Actor* target = player->focusActor;
+    bool strafing = (target != NULL) && (player->stateFlags1 & PLAYER_STATE1_Z_TARGETING);
+
+    if (strafing) {
+        Math_ScaledStepToS(&player->actor.shape.rot.y, Actor_WorldYawTowardActor(&player->actor, target), 0x1800);
+        if (stickMagnitude > 0.0f) {
+            sMoveYaw = (s16)(Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + stickAngle);
+        }
+    } else {
+        if (stickMagnitude > 0.0f) {
+            s16 worldYaw = (s16)(Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + stickAngle);
+            Math_ScaledStepToS(&player->actor.shape.rot.y, worldYaw, 0x1800);
+        }
+        sMoveYaw = player->actor.shape.rot.y;
     }
     player->yaw = player->actor.world.rot.y = player->actor.shape.rot.y;
 
-    player->actor.world.pos.x += Math_SinS(player->actor.shape.rot.y) * sLevitateSpeed;
-    player->actor.world.pos.z += Math_CosS(player->actor.shape.rot.y) * sLevitateSpeed;
+    // Hovering idle, he drifts as the boss does in his fight: forward, back, left and right on two slow waves that
+    // never quite repeat, bobbing on a third. It fades in once the stick and L/Z are let go, and out when he's steered
+    // (only the change in the drift moves him, so there's never a jump). levitate.drift / _bob / _speed / _on
+    static f32 sDriftW = 0.0f;
+    static f32 sDriftT = 0.0f;
+    static Vec3f sDriftPrev = { 0.0f, 0.0f, 0.0f };
+    static u32 sDriftFrame = 0;
+    Vec3f drift = { 0.0f, 0.0f, 0.0f };
+    if (play->gameplayFrames != sDriftFrame + 1) {
+        sDriftW = 0.0f;
+        sDriftPrev = drift;
+    }
+    sDriftFrame = play->gameplayFrames;
+    {
+        bool idle = (stickMagnitude == 0.0f) && !up && !down && (sLevitateSpeed < 0.5f);
+
+        Math_StepToF(&sDriftW, (idle && (GdfTune("levitate.drift_on", 1.0f) != 0.0f)) ? 1.0f : 0.0f,
+                     idle ? 0.02f : 0.06f);
+        sDriftT += GdfTune("levitate.drift_speed", 0.6f);
+        if (sDriftW > 0.0f) {
+            f32 w = sDriftW * sDriftW * (3.0f - 2.0f * sDriftW);
+            f32 r = GdfTune("levitate.drift", 20.0f) * w;
+
+            drift.x = Math_SinS((s16)(sDriftT * 1280.0f)) * r;
+            drift.z = Math_CosS((s16)(sDriftT * 1792.0f)) * r;
+            drift.y = Math_SinS((s16)(sDriftT * 1500.0f)) * GdfTune("levitate.drift_bob", 6.0f) * w;
+        }
+    }
+
+    player->actor.world.pos.x += Math_SinS(sMoveYaw) * sLevitateSpeed + (drift.x - sDriftPrev.x);
+    player->actor.world.pos.z += Math_CosS(sMoveYaw) * sLevitateSpeed + (drift.z - sDriftPrev.z);
+    sLevitateY += drift.y - sDriftPrev.y;
+    sDriftPrev = drift;
     player->actor.world.pos.y = sLevitateY;
 
     // Walls and ceilings still stop him
@@ -420,10 +537,63 @@ static void FilterLinkInput(Input* input) {
 
     // B = his light ball, R = block (R + B the ground pound), L = levitate, D-pad Up = taunt.
     // Z still locks on (and sinks him while levitating).
-    u16 blocked = BTN_B | BTN_R | BTN_L | BTN_DUP | BTN_DDOWN;
+    u16 blocked = BTN_B | BTN_R | BTN_L | BTN_DUP | BTN_DDOWN | BTN_DLEFT; // (D-pad Left: his stances)
 
-    if (!PlayAsGanondorf_KeepItems()) {
+    // No C-button items for him (their icons are hidden; the ocarina is on L3). The C-buttons still play the
+    // ocarina's notes, and answer the game's own prompts
+    if (!PlayAsGanondorf_KeepItems() && !(player->stateFlags2 & PLAYER_STATE2_USING_OCARINA) &&
+        (play->msgCtx.msgMode == MSGMODE_NONE)) {
         blocked |= BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT;
+    }
+
+    // R + R3: the right stick switches between his C-button skills and the game's own free-look camera. With the
+    // camera on it, the C-buttons do nothing (turning the camera fires none of his skills), except where the game
+    // needs them (the ocarina's notes, its prompts)
+    bool rHeld = CHECK_BTN_ALL(play->state.input[0].cur.button, BTN_R);
+    {
+        static bool sR3Was = false;
+        static bool sInit = false;
+        static bool sFreecam = false;
+        bool r3 = IsRightStickClicked();
+
+        if (!sInit) {
+            sFreecam = CVarGetInteger("gEnhancements.Camera.FreeLook.Enable", 0) != 0;
+            sInit = true;
+        }
+        if (r3 && !sR3Was && rHeld && (GdfTune("camera.r_r3_freecam", 1.0f) != 0.0f)) {
+            sFreecam = !sFreecam;
+            CVarSetInteger("gEnhancements.Camera.FreeLook.Enable", sFreecam ? 1 : 0);
+            Audio_PlaySfx(sFreecam ? NA_SE_SY_CAMERA_ZOOM_UP : NA_SE_SY_CAMERA_ZOOM_DOWN);
+            if (sFreecam) {
+                Notification::Emit({ .message = "Free Cam Activated" });
+            }
+        }
+        sR3Was = r3;
+        if (sFreecam && !(player->stateFlags2 & PLAYER_STATE2_USING_OCARINA) &&
+            (play->msgCtx.msgMode == MSGMODE_NONE)) {
+            const u16 c = BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT | BTN_CUP;
+
+            blocked |= c;
+            play->state.input[0].cur.button &= ~c; // (Ganondorf's own update reads this one)
+            play->state.input[0].press.button &= ~c;
+            play->state.input[0].rel.button &= ~c;
+        }
+    }
+
+    // R3: Z-targeting (Z sinks him while he levitates). Not with R held: R + R3 is the camera's switch
+    {
+        static bool sWasTargetHeld = false;
+        bool held = CVarGetInteger(CVAR_PLAY_AS_GANONDORF("R3Targeting"), 1) && IsRightStickClicked() && !rHeld;
+
+        if (held) {
+            input->cur.button |= BTN_Z;
+            if (!sWasTargetHeld) {
+                input->press.button |= BTN_Z;
+            }
+        } else if (sWasTargetHeld) {
+            input->rel.button |= BTN_Z;
+        }
+        sWasTargetHeld = held;
     }
 
     // A still opens doors, talks, climbs and grabs, but no rolls, jump attacks or side hops: where it would roll,

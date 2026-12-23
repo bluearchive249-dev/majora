@@ -379,7 +379,14 @@ static DrawItemTableEntry sDrawItemTable[] = {
  * Draw "Get Item" Model
  * Calls the corresponding draw function for the given draw ID
  */
+// 2S2H "Play as Ganondorf": his ocarina is his organ; found, it's his organ in miniature
+s32 BossGanon_Player_DrawOrganItem(PlayState* play);
+s32 PlayAsGanondorf_IsDorfOut(PlayState* play);
+
 void GetItem_Draw(PlayState* play, s16 drawId) {
+    if ((drawId == GID_OCARINA) && PlayAsGanondorf_IsDorfOut(play) && BossGanon_Player_DrawOrganItem(play)) {
+        return;
+    }
     sDrawItemTable[drawId].drawFunc(play, drawId);
 }
 

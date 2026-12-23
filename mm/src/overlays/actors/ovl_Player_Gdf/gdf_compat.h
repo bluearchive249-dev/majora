@@ -136,7 +136,8 @@ void SkelAnime_InterpFrameTable(s32 limbCount, Vec3s* dst, Vec3s* start, Vec3s* 
 #define GdfInvasion_CanAct() true
 #define GdfInvasion_BallHitGanondorf(...) false
 // The organ and his songs, the dance, the strut's song, killing NPCs
-#define GanondorfSongs_IsOcarinaOut() false
+#define GanondorfSongs_IsOcarinaOut() \
+    ((gPlayState != NULL) && (GET_PLAYER(gPlayState)->stateFlags2 & PLAYER_STATE2_USING_OCARINA))
 #define GanondorfDance_TakeRequest() false
 #define GanondorfStrut_Strutting() ((void)0)
 #define GanondorfKills_IsEnabled() false
@@ -150,5 +151,118 @@ s32 PlayAsGanondorf_OrganButtonPressed(void);
 s32 PlayAsGanondorf_IsGanonOut(struct PlayState* play);
 s32 PlayAsGanondorf_IsCrawlFlame(struct PlayState* play, struct Player* player);
 void FrameInterpolation_RecordCloseChild(void);
+
+
+// ------------------------------------------------------------------------------------------------
+// Added with the full port (v1.82 of the Ship of Harkinian mod)
+// ------------------------------------------------------------------------------------------------
+
+#include "gdf_oot_extra.h"
+
+// More sounds, Majora's Mask stand-ins (or his own voice)
+#define NA_SE_EN_FANTOM_ATTACK GDF_VOICE_SFX(GDF_VOICE_ATTACK)
+#define NA_SE_EN_FANTOM_DEAD GDF_VOICE_SFX(GDF_VOICE_DYING)
+#define NA_SE_EN_FANTOM_ST_LAUGH NA_SE_EN_GANON_LAUGH
+#define NA_SE_EN_GANON_DEAD GDF_VOICE_SFX(GDF_VOICE_DYING)
+#define NA_SE_EN_GANON_DOWN GDF_VOICE_SFX(GDF_VOICE_HURT2)
+#define NA_SE_EN_GANON_DARKWAVE_M NA_SE_EN_LAST1_BEAM_OLD
+#define NA_SE_IT_SWORD_PICKOUT_GANON NA_SE_IT_SWORD_PICKOUT
+#define NA_SE_EN_DARUNIA_HIT_BREAST NA_SE_EN_IRONNACK_WALK
+#define NA_SE_EV_STONE_BOUND NA_SE_EV_ROCK_BROKEN
+#define NA_SE_EV_SHIP_BELL NA_SE_EV_ROCK_BROKEN
+// His organ theme: Majora's Mask has no Ganondorf's theme; Majora's Theme plays instead (organ.mm_theme: another)
+#define NA_BGM_GANON_TOWER ((u16)GdfTune("organ.mm_theme", (f32)NA_BGM_MAJORAS_THEME))
+#define NA_BGM_NATURE_AMBIENCE NA_BGM_AMBIENCE
+#define NA_BGM_STOP NA_BGM_DISABLED
+
+// Ocarina of Time's actors that aren't in Termina: ids no actor has (comparisons with them are simply false)
+#define ACTOR_BOSS_GANON 0x7FF0
+#define ACTOR_BOSS_GANON2 0x7FF1
+#define ACTOR_BG_SPOT06_OBJECTS 0x7FF2
+#define ACTOR_EN_HEISHI1 0x7FF3
+#define ACTOR_EN_GELDB 0x7FF4
+#define ACTOR_EN_FHG_FIRE 0x7FF5
+#define ACTOR_DOOR_TOKI 0x7FF6
+#define ACTOR_DOOR_GERUDO 0x7FF7
+#define ACTOR_BG_TOKI_SWD 0x7FF8
+#define ACTOR_BG_SPOT02_OBJECTS 0x7FF9
+#define ACTOR_BG_PO_EVENT 0x7FFA
+
+// The game's sword trail effects (z_effect.c's count)
+#define TOTAL_EFFECT_COUNT (3 + 25 + 3 + 15)
+
+// The light ball's lens flare: Majora's Mask has the same one, by other names
+#define gCustomLensFlareOn gCustomLensFlare1On
+#define gCustomLensFlarePos gCustomLensFlare1Pos
+#define gLensFlareScale D_801F4E44
+#define gLensFlareColorIntensity D_801F4E48
+#define gLensFlareScreenFillAlpha D_801F4E4C
+
+// The Gerudo intro (Ocarina of Time's opening, not in this port): what it asks of him, always nothing
+typedef enum {
+    GDF_CSPOSE_NONE,
+    GDF_CSPOSE_WINDOW,
+    GDF_CSPOSE_TABLE,
+    GDF_CSPOSE_RAISE,
+    GDF_CSPOSE_LETTER,
+    GDF_CSPOSE_CROSSED,
+    GDF_CSPOSE_HAND
+} GdfCsPose;
+typedef struct {
+    u8 active, pose, openHand, laugh, hideAll, showLink;
+    f32 headYaw, headPitch, handGlow;
+    struct Actor* horse;
+    u8 voidAlpha;
+    f32 goldLight;
+    Vec3f goldPos;
+    f32 triforceScale;
+    Vec3f triforcePos;
+    s16 triforceYaw;
+    u8 triforceAlpha, tableOn;
+    Vec3f tablePos;
+    s16 tableYaw;
+    u8 stoneOn;
+    f32 stoneU, stoneV, stoneDrop;
+    u8 letterOn, sealBroken, ocarinaOn;
+    Vec3f ocarinaPos, cameraEye;
+} GdfIntroCs;
+static GdfIntroCs gGdfIntroCs;
+
+// The thrown characters' ragdolls (GanondorfRagdoll.cpp)
+#define GDF_RAGDOLL_SLOTS 5
+
+// Invasion mode (online): off
+#define GDF_INVASION_OFF 0
+
+// Engine functions Ocarina of Time names differently (or doesn't have)
+#define Actor_UpdateVelocityXYZ Actor_UpdateVelocityWithoutGravity
+#define Audio_PlaySfxGeneral AudioSfx_PlaySfx
+#define Audio_QueueSeqCmd AudioSeq_QueueSeqCmd
+#define Audio_StopSfxByPosAndId AudioSfx_StopByPosAndId
+#define EffectSsHitMark_SpawnFixedScale EffectSsHitmark_SpawnFixedScale
+#define EffectSsKiraKira_SpawnDispersed EffectSsKirakira_SpawnDispersed
+#define Matrix_MtxFToZYXRotS Matrix_MtxFToZYXRot
+#define Play_CameraSetAtEye Play_SetCameraAtEye
+#define Play_CameraSetFov Play_SetCameraFov
+#define Sfx_PlaySfxAtPos Audio_PlaySfx_AtPos
+#define Sfx_PlaySfxCentered Audio_PlaySfx
+#define func_80077D10 Lib_GetControlStickData
+#define func_800FA0B4 AudioSeq_GetActiveSeqId
+#define DEGF_TO_BINANG DEG_TO_BINANG
+#define FrameInterpolation_RecordSkinnedLimb(...) ((void)0)
+#define CVAR_ENHANCEMENT(var) "gEnhancements." var
+// No tunics in Termina: his Goron and Zora Tunic looks (the Iron Knuckle armour, Phantom Ganon) never come on
+#define CUR_EQUIP_VALUE(equip) 0
+// Ocarina of Time's EffectSsDeadDb_Spawn: scale, its step, prim colour, env colour, (unused), life, (sound)
+static inline void GdfDeadDb_Oot(struct PlayState* play, Vec3f* pos, Vec3f* vel, Vec3f* accel, s16 scale, s16 scaleStep,
+                                 s16 pr, s16 pg, s16 pb, s16 pa, s16 er, s16 eg, s16 eb, s16 unused, s16 life,
+                                 s16 sound) {
+    Color_RGBA8 prim = { (u8)pr, (u8)pg, (u8)pb, (u8)pa };
+    Color_RGBA8 env = { (u8)er, (u8)eg, (u8)eb, 255 };
+
+    (void)unused;
+    (void)sound;
+    EffectSsDeadDb_Spawn(play, pos, vel, accel, &prim, &env, scale, scaleStep, life);
+}
 
 #endif

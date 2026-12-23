@@ -75,6 +75,7 @@ jobs:
         retention-days: 3
 
   build-macos:
+    if: github.ref_name != 'ganondorf' # (Play as Ganondorf builds: Windows only, for the author's own computer)
     needs: generate-2ship-otr
     runs-on: macos-14
     steps:
@@ -117,6 +118,7 @@ jobs:
           readme.txt
 
   build-linux:
+    if: github.ref_name != 'ganondorf'
     needs: generate-2ship-otr
     runs-on: ubuntu-22.04
     steps:
@@ -221,6 +223,8 @@ jobs:
   build-windows:
     needs: generate-2ship-otr
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
     - name: Install dependencies
       run: |
@@ -275,6 +279,18 @@ jobs:
       with:
         name: 2ship-windows
         path: 2ship-windows
+    # Play as Ganondorf: the build as a release asset too (prerelease "gdf-build"), where it can be fetched by its
+    # author's tools without the artifact storage
+    - name: Publish Play as Ganondorf build
+      if: github.ref_name == 'ganondorf'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        gh release view gdf-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create gdf-build --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Play as Ganondorf build" --notes "Private test build (Windows)."
+        gh release upload gdf-build _packages/2ship-windows.zip --repo "$GITHUB_REPOSITORY" --clobber
     - name: Save Cache VCPKG folder
       if: ${{ github.ref_name == github.event.repository.default_branch }}
       uses: actions/cache/save@v5
