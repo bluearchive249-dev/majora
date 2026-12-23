@@ -256,14 +256,14 @@ struct Reader {
     size_t o;
     bool ok = true;
 
-    uint8_t U8() {
+    uint8_t Byte() {
         if (o + 1 > n) {
             ok = false;
             return 0;
         }
         return b[o++];
     }
-    uint32_t U32() {
+    uint32_t Word() {
         if (o + 4 > n) {
             ok = false;
             return 0;
@@ -272,8 +272,8 @@ struct Reader {
         o += 4;
         return v;
     }
-    float F32() {
-        uint32_t v = U32();
+    float Float() {
+        uint32_t v = Word();
         float f;
         memcpy(&f, &v, 4);
         return f;
@@ -291,20 +291,20 @@ struct Reader {
 FontSound ReadSound(Reader& r, bool extra, std::vector<std::string>& names) {
     FontSound s;
 
-    if (r.U8() == 0) {
+    if (r.Byte() == 0) {
         return s;
     }
     if (extra) {
-        r.U8();
+        r.Byte();
     }
-    uint32_t len = r.U32();
+    uint32_t len = r.Word();
     if (!r.ok || (r.o + len > r.n) || (len > 512)) {
         r.ok = false;
         return s;
     }
     std::string path((const char*)r.b + r.o, len);
     r.o += len;
-    s.tuning = r.F32();
+    s.tuning = r.Float();
     // "audio/samples/<name>_META"
     if (path.rfind("audio/samples/", 0) == 0) {
         path = path.substr(14);
@@ -321,9 +321,9 @@ std::vector<std::string> sSoundNames;
 
 bool ParseFont(const std::vector<char>& file, Font& font, size_t drumsAt) {
     Reader r{ (const uint8_t*)file.data(), file.size(), 0x4C };
-    uint32_t numDrums = r.U32();
-    uint32_t numInstruments = r.U32();
-    uint32_t numSfx = r.U32();
+    uint32_t numDrums = r.Word();
+    uint32_t numInstruments = r.Word();
+    uint32_t numSfx = r.Word();
 
     if (!r.ok || (numDrums > 128) || (numInstruments > 128) || (numSfx > 1024)) {
         return false;
@@ -332,19 +332,19 @@ bool ParseFont(const std::vector<char>& file, Font& font, size_t drumsAt) {
     if (drumsAt == 0x58) {
         for (uint32_t i = 0; i < numDrums; i++) {
             r.Skip(3); // release rate, pan, loaded
-            r.Skip(4 * (size_t)r.U32());
+            r.Skip(4 * (size_t)r.Word());
             font.drums.push_back(ReadSound(r, false, sSoundNames));
         }
     }
     for (uint32_t i = 0; (i < numInstruments) && r.ok; i++) {
         Instrument inst;
 
-        r.U8(); // valid
-        r.U8(); // loaded
-        inst.lo = r.U8();
-        inst.hi = r.U8();
-        r.U8(); // release rate
-        r.Skip(4 * (size_t)r.U32());
+        r.Byte(); // valid
+        r.Byte(); // loaded
+        inst.lo = r.Byte();
+        inst.hi = r.Byte();
+        r.Byte(); // release rate
+        r.Skip(4 * (size_t)r.Word());
         for (int k = 0; k < 3; k++) {
             inst.sounds[k] = ReadSound(r, true, sSoundNames);
         }
