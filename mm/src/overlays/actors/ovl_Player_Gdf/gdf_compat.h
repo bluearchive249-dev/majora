@@ -255,7 +255,7 @@ static GdfIntroCs gGdfIntroCs;
 #define func_80077D10 Lib_GetControlStickData
 #define func_800FA0B4 AudioSeq_GetActiveSeqId
 #define DEGF_TO_BINANG DEG_TO_BINANG
-#define FrameInterpolation_RecordSkinnedLimb(...) ((void)0)
+void FrameInterpolation_RecordSkinnedLimb(const void* key, void* dest, u32 vtxCount); // (his cape at the display's frame rate)
 #define CVAR_ENHANCEMENT(var) "gEnhancements." var
 // No tunics in Termina: his Goron and Zora Tunic looks (the Iron Knuckle armour, Phantom Ganon) never come on
 #define CUR_EQUIP_VALUE(equip) 0

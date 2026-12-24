@@ -436,6 +436,20 @@ struct InterpolateCtx {
 
 } // anonymous namespace
 
+// Play as Ganondorf (from the Ship of Harkinian mod): vertices rewritten on the CPU each gameplay frame (his cape's
+// cloth) can't be moved by matrix interpolation. Keep the last two poses and write a blend of them into the game's
+// buffer before each displayed frame (BenPort.cpp).
+namespace {
+struct SkinnedLimb {
+    Vtx* dest = nullptr;
+    std::vector<Vtx> prev;
+    std::vector<Vtx> cur;
+    uint32_t frame = 0;
+};
+unordered_map<const void*, SkinnedLimb> skinned_limbs;
+uint32_t record_frame = 0;
+} // namespace
+
 unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     InterpolateCtx ctx;
     ctx.step = step;
@@ -451,6 +465,7 @@ void FrameInterpolation_ShouldInterpolateFrame(bool shouldInterpolate) {
 }
 
 void FrameInterpolation_StartRecord(void) {
+    record_frame++;
     previous_recording = move(current_recording);
     current_recording = {};
     current_path.clear();
@@ -467,6 +482,53 @@ void FrameInterpolation_StartRecord(void) {
     }
     if (OTRGlobals::Instance->GetInterpolationFPS() != 20) {
         is_recording = true;
+    } else {
+        skinned_limbs.clear();
+    }
+}
+
+void FrameInterpolation_RecordSkinnedLimb(const void* key, void* dest, u32 vtxCount) {
+    if (!is_recording) {
+        return;
+    }
+    SkinnedLimb& limb = skinned_limbs[key];
+    // Only blend against a pose from the frame right before this one
+    if ((limb.frame + 1 == record_frame) && (limb.cur.size() == vtxCount)) {
+        limb.prev.swap(limb.cur);
+    } else {
+        limb.prev.clear();
+    }
+    limb.dest = (Vtx*)dest;
+    limb.cur.assign(limb.dest, limb.dest + vtxCount);
+    limb.frame = record_frame;
+}
+
+void FrameInterpolation_UpdateSkinnedVertices(float step) {
+    for (auto it = skinned_limbs.begin(); it != skinned_limbs.end();) {
+        SkinnedLimb& limb = it->second;
+
+        // Not drawn this frame: its buffer may be freed
+        if (limb.frame != record_frame) {
+            it = skinned_limbs.erase(it);
+            continue;
+        }
+        if (limb.prev.empty() || (step >= 1.0f)) {
+            std::copy(limb.cur.begin(), limb.cur.end(), limb.dest);
+        } else {
+            float w = 1.0f - step;
+            for (size_t i = 0; i < limb.cur.size(); i++) {
+                const Vtx& p = limb.prev[i];
+                const Vtx& c = limb.cur[i];
+                Vtx& d = limb.dest[i];
+
+                d = c;
+                for (int j = 0; j < 3; j++) {
+                    d.n.ob[j] = (s16)(w * p.n.ob[j] + step * c.n.ob[j]);
+                    d.n.n[j] = (s8)(w * p.n.n[j] + step * c.n.n[j]);
+                }
+            }
+        }
+        ++it;
     }
 }
 

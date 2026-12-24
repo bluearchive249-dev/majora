@@ -62,6 +62,10 @@ void FrameInterpolation_RecordMatrixRotateAxis(f32 angle, Vec3f* axis, u8 mode);
 
 void FrameInterpolation_RecordSkinMatrixMtxFToMtx(MtxF* src, Mtx* dest);
 
+// Play as Ganondorf: vertices rewritten each gameplay frame (his cape), blended between displayed frames
+void FrameInterpolation_RecordSkinnedLimb(const void* key, void* dest, u32 vtxCount);
+void FrameInterpolation_UpdateSkinnedVertices(float step);
+
 #ifdef __cplusplus
 }
 #endif
