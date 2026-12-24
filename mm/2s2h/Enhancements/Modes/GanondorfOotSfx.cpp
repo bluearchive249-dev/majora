@@ -36,45 +36,45 @@ namespace {
 #define GDF_SFX_MAX_PLAYING 16
 #define GDF_SFX_MAX_ONESHOT_TICKS 480 // a sound that plays once is cut off after 5 seconds at most
 
-struct Sample {
+struct SfxSample {
     std::vector<int16_t> pcm;
     uint32_t loopStart = 0;
     uint32_t loopEnd = 0;
     bool loops = false;
 };
 
-struct FontSound {
+struct SfxFontSound {
     int sample = -1; // into sSamples
     float tuning = 1.0f;
 };
 
-struct Instrument {
+struct SfxInstrument {
     int lo = 0;
     int hi = 127;
-    FontSound sounds[3]; // below lo, normal, above hi
+    SfxFontSound sounds[3]; // below lo, normal, above hi
 };
 
-struct Font {
-    std::vector<FontSound> drums;
-    std::vector<Instrument> instruments;
-    std::vector<FontSound> sfx;
+struct SfxFont {
+    std::vector<SfxFontSound> drums;
+    std::vector<SfxInstrument> instruments;
+    std::vector<SfxFontSound> sfx;
 };
 
-struct Note {
-    FontSound sound;
+struct SfxNote {
+    SfxFontSound sound;
     float ratio = 1.0f; // playback rate, times the sample's tuning
     int start = 0;      // ticks
     int length = 0;     // ticks (0: as long as the sample)
     float gain = 1.0f;
 };
 
-struct Plan {
-    std::vector<Note> notes;
+struct SfxPlan {
+    std::vector<SfxNote> notes;
     int length = 0; // ticks, the last note's end
 };
 
-struct Voice {
-    const Sample* sample = nullptr;
+struct SfxVoice {
+    const SfxSample* sample = nullptr;
     double pos = 0.0;
     double step = 1.0;
     int64_t endFrame = -1; // output frame where its note ends (-1: the sample's end)
@@ -82,10 +82,10 @@ struct Voice {
     float release = 1.0f;
 };
 
-struct Playing {
+struct SfxPlaying {
     uint16_t id = 0;
     const void* source = nullptr; // who's making it (its projected position)
-    const Plan* plan = nullptr;
+    const SfxPlan* plan = nullptr;
     int64_t frame = 0; // output frames since it started
     size_t nextNote = 0;
     bool continuous = false;
@@ -93,16 +93,16 @@ struct Playing {
     float gainL = 1.0f;
     float gainR = 1.0f;
     float freq = 1.0f;
-    std::vector<Voice> voices;
+    std::vector<SfxVoice> voices;
     bool done = false;
 };
 
 std::vector<uint8_t> sSeq;
-std::vector<Sample> sSamples;
+std::vector<SfxSample> sSamples;
 std::map<std::string, int> sSampleIndex;
-Font sFonts[2];
-std::map<uint16_t, Plan> sPlans;
-std::vector<Playing> sPlaying;
+SfxFont sFonts[2];
+std::map<uint16_t, SfxPlan> sPlans;
+std::vector<SfxPlaying> sPlaying;
 std::mutex sMutex;
 bool sLoaded = false;
 std::function<std::shared_ptr<std::vector<char>>(const std::string&)> sLoadFile;
@@ -183,7 +183,7 @@ std::vector<int16_t> DecodeAdpcm(const uint8_t* data, uint32_t size, int codec, 
 
 // A sample resource (Ship of Harkinian's version 2): header, codec, medium, flags, data size and data, the loop
 // (start, end, count, state) and the codebook
-bool ParseSample(const std::vector<char>& file, Sample& sample) {
+bool ParseSample(const std::vector<char>& file, SfxSample& sample) {
     const uint8_t* b = (const uint8_t*)file.data();
     size_t n = file.size();
     size_t o = 0x40;
@@ -236,7 +236,7 @@ int SampleIndex(const std::string& name) {
     }
     int index = -1;
     auto file = sLoadFile ? sLoadFile("audio/samples/" + name + "_META") : nullptr;
-    Sample sample;
+    SfxSample sample;
 
     if ((file != nullptr) && ParseSample(*file, sample)) {
         index = (int)sSamples.size();
@@ -250,7 +250,7 @@ int SampleIndex(const std::string& name) {
 
 // ---- Sound fonts ----------------------------------------------------------------------------------------------------
 
-struct Reader {
+struct SfxReader {
     const uint8_t* b;
     size_t n;
     size_t o;
@@ -288,8 +288,8 @@ struct Reader {
 };
 
 // A sound: whether there is one, (in instruments, one more byte,) the sample's path and its tuning
-FontSound ReadSound(Reader& r, bool extra, std::vector<std::string>& names) {
-    FontSound s;
+SfxFontSound ReadSound(SfxReader& r, bool extra, std::vector<std::string>& names) {
+    SfxFontSound s;
 
     if (r.Byte() == 0) {
         return s;
@@ -319,8 +319,8 @@ FontSound ReadSound(Reader& r, bool extra, std::vector<std::string>& names) {
 
 std::vector<std::string> sSoundNames;
 
-bool ParseFont(const std::vector<char>& file, Font& font, size_t drumsAt) {
-    Reader r{ (const uint8_t*)file.data(), file.size(), 0x4C };
+bool ParseFont(const std::vector<char>& file, SfxFont& font, size_t drumsAt) {
+    SfxReader r{ (const uint8_t*)file.data(), file.size(), 0x4C };
     uint32_t numDrums = r.Word();
     uint32_t numInstruments = r.Word();
     uint32_t numSfx = r.Word();
@@ -337,7 +337,7 @@ bool ParseFont(const std::vector<char>& file, Font& font, size_t drumsAt) {
         }
     }
     for (uint32_t i = 0; (i < numInstruments) && r.ok; i++) {
-        Instrument inst;
+        SfxInstrument inst;
 
         r.Byte(); // valid
         r.Byte(); // loaded
@@ -452,20 +452,20 @@ int ReadVar(size_t& o) {
     return v;
 }
 
-FontSound SoundFor(int font, int instr, int note) {
-    const Font& f = sFonts[(font == 1) ? 1 : 0];
+SfxFontSound SoundFor(int font, int instr, int note) {
+    const SfxFont& f = sFonts[(font == 1) ? 1 : 0];
 
     if (instr == 0x7E) {
-        return ((note >= 0) && (note < (int)f.sfx.size())) ? f.sfx[note] : FontSound();
+        return ((note >= 0) && (note < (int)f.sfx.size())) ? f.sfx[note] : SfxFontSound();
     }
     if (instr == 0x7F) {
-        return ((note >= 0) && (note < (int)f.drums.size())) ? f.drums[note] : FontSound();
+        return ((note >= 0) && (note < (int)f.drums.size())) ? f.drums[note] : SfxFontSound();
     }
     if ((instr < 0) || (instr >= (int)f.instruments.size())) {
-        return FontSound();
+        return SfxFontSound();
     }
-    const Instrument& inst = f.instruments[instr];
-    const FontSound* s = &inst.sounds[1];
+    const SfxInstrument& inst = f.instruments[instr];
+    const SfxFontSound* s = &inst.sounds[1];
 
     if ((note < inst.lo) && (inst.sounds[0].sample != -1)) {
         s = &inst.sounds[0];
@@ -483,7 +483,7 @@ FontSound SoundFor(int font, int instr, int note) {
 }
 
 // Follows one layer: its instrument and transposition, and its notes with their timing
-void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool largeNotes, float chanGain, Plan& plan) {
+void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool largeNotes, float chanGain, SfxPlan& plan) {
     int t = start;
     int delay = 0;
     int velocity = 127;
@@ -517,7 +517,7 @@ void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool lar
                 delay = ReadVar(o);
             }
             int note = pitch + transpose + layerTranspose;
-            Note n;
+            SfxNote n;
 
             n.sound = SoundFor(font, instr, note);
             n.ratio = ((instr == 0x7E) || (instr == 0x7F)) ? 1.0f : powf(2.0f, (note - 39) / 12.0f);
@@ -600,8 +600,8 @@ void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool lar
     }
 }
 
-Plan MakePlan(uint16_t id) {
-    Plan plan;
+SfxPlan MakePlan(uint16_t id) {
+    SfxPlan plan;
     int32_t script = ScriptFor(id);
     uint32_t bank = (id >> 12) & 0xF;
     int font = (bank == 3) ? 1 : 0;
@@ -684,13 +684,13 @@ Plan MakePlan(uint16_t id) {
     return plan;
 }
 
-const Plan* PlanFor(uint16_t id) {
+const SfxPlan* PlanFor(uint16_t id) {
     auto it = sPlans.find(id);
 
     if (it == sPlans.end()) {
         it = sPlans.emplace(id, MakePlan(id)).first;
         // The samples its notes play
-        for (Note& n : it->second.notes) {
+        for (SfxNote& n : it->second.notes) {
             if (n.sound.sample <= -2) {
                 n.sound.sample = SampleIndex(sSoundNames[-2 - n.sound.sample]);
             }
@@ -699,7 +699,7 @@ const Plan* PlanFor(uint16_t id) {
     return it->second.notes.empty() ? nullptr : &it->second;
 }
 
-void PlaceSound(Playing& p, const Vec3f* pos, float volume) {
+void PlaceSound(SfxPlaying& p, const Vec3f* pos, float volume) {
     float gain = volume;
     float pan = 0.0f;
 
@@ -732,8 +732,8 @@ bool GanondorfOotSfx_Load(const std::function<std::shared_ptr<std::vector<char>>
         return false;
     }
     sSeq.assign((const uint8_t*)seq->data() + 0x44, (const uint8_t*)seq->data() + 0x44 + size);
-    sFonts[0] = Font();
-    sFonts[1] = Font();
+    sFonts[0] = SfxFont();
+    sFonts[1] = SfxFont();
     sSoundNames.clear();
     // (the second font's one drum slot is empty and has no entry: its instruments start right after the header)
     if (!ParseFont(*font0, sFonts[0], 0x58) || !ParseFont(*font1, sFonts[1], 0x68)) {
@@ -758,7 +758,7 @@ extern "C" s32 GanondorfOotSfx_Play(u16 ootId, Vec3f* pos, s32 continuous, f32 f
     }
     ootId |= 0x800; // (Ocarina of Time's ids carry the flag)
     // Asked for again this frame: it plays on
-    for (Playing& p : sPlaying) {
+    for (SfxPlaying& p : sPlaying) {
         if (!p.done && (p.id == ootId) && (p.source == pos)) {
             if (continuous) {
                 p.continuous = true;
@@ -771,14 +771,14 @@ extern "C" s32 GanondorfOotSfx_Play(u16 ootId, Vec3f* pos, s32 continuous, f32 f
             }
         }
     }
-    const Plan* plan = PlanFor(ootId);
+    const SfxPlan* plan = PlanFor(ootId);
     if (plan == nullptr) {
         return false;
     }
     if (sPlaying.size() >= GDF_SFX_MAX_PLAYING) {
         sPlaying.erase(sPlaying.begin());
     }
-    Playing p;
+    SfxPlaying p;
     p.id = ootId;
     p.source = pos;
     p.plan = plan;
@@ -793,7 +793,7 @@ extern "C" void GanondorfOotSfx_Stop(u16 ootId, Vec3f* pos) {
     std::lock_guard<std::mutex> lock(sMutex);
 
     ootId |= 0x800;
-    for (Playing& p : sPlaying) {
+    for (SfxPlaying& p : sPlaying) {
         if ((p.id == ootId) && ((pos == nullptr) || (p.source == pos))) {
             p.done = true;
         }
@@ -804,7 +804,7 @@ extern "C" void GanondorfOotSfx_Stop(u16 ootId, Vec3f* pos) {
 extern "C" void GanondorfOotSfx_Frame(void) {
     std::lock_guard<std::mutex> lock(sMutex);
 
-    for (Playing& p : sPlaying) {
+    for (SfxPlaying& p : sPlaying) {
         if (p.continuous && (++p.framesUnasked > 2)) {
             p.done = true;
         }
@@ -821,7 +821,7 @@ extern "C" void GanondorfOotSfx_Mix(s16* buf, u32 frames) {
                    CVarGetFloat("gSettings.Audio.SoundEffectsVolume", 1.0f) * 0.8f;
     const double framesPerTick = GDF_SFX_OUTPUT_RATE / GDF_SFX_TICKS_PER_SEC;
 
-    for (Playing& p : sPlaying) {
+    for (SfxPlaying& p : sPlaying) {
         if (p.done) {
             continue;
         }
@@ -830,12 +830,12 @@ extern "C" void GanondorfOotSfx_Mix(s16* buf, u32 frames) {
 
             // Its notes as they come
             while ((p.nextNote < p.plan->notes.size()) && (p.plan->notes[p.nextNote].start <= tick)) {
-                const Note& n = p.plan->notes[p.nextNote++];
+                const SfxNote& n = p.plan->notes[p.nextNote++];
 
                 if ((n.sound.sample < 0) || (n.sound.sample >= (int)sSamples.size())) {
                     continue;
                 }
-                Voice v;
+                SfxVoice v;
                 v.sample = &sSamples[n.sound.sample];
                 v.step = n.sound.tuning * n.ratio * p.freq;
                 v.gain = n.gain;
@@ -847,7 +847,7 @@ extern "C" void GanondorfOotSfx_Mix(s16* buf, u32 frames) {
                 p.voices.push_back(v);
             }
             float mix = 0.0f;
-            for (Voice& v : p.voices) {
+            for (SfxVoice& v : p.voices) {
                 if (v.sample == nullptr) {
                     continue;
                 }
@@ -882,7 +882,7 @@ extern "C" void GanondorfOotSfx_Mix(s16* buf, u32 frames) {
         // Done: its notes all played out. A continuous one starts over while it's asked for; one that plays once
         // is cut off at its longest
         bool sounding = false;
-        for (const Voice& v : p.voices) {
+        for (const SfxVoice& v : p.voices) {
             sounding = sounding || (v.sample != nullptr);
         }
         bool notesLeft = p.nextNote < p.plan->notes.size();
