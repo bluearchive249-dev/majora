@@ -608,7 +608,7 @@ SfxPlan MakePlan(uint16_t id) {
     int font = (bank == 3) ? 1 : 0;
     int instr = (bank == 6) ? 0x7E : 0;
     int transpose = 0;
-    bool largeNotes = (bank == 4) || (bank == 5);
+    bool largeNotes = true; // (the sound effect scripts write their notes long: pitch, length, velocity; "short" switches it)
     float gain = 1.0f;
     int t = 0;
     std::vector<size_t> stack;
