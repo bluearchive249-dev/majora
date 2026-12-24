@@ -107,6 +107,25 @@ static bool IsGanondorfFile(const std::string& path) {
     return false;
 }
 
+// Ocarina of Time files his looks and magic also draw from, in folders Majora's Mask has too (by the same name, with
+// other files in them) or doesn't: only the files Majora's Mask hasn't got are taken (his Din's Fire sphere, the fire
+// and light arrows' materials, the Iron Knuckle armour, Malon's locket, the Poe seller's lantern, the Kokiri Sword,
+// the tower's floor), so none of its own are replaced
+static const char* sGdfSharedPrefixes[] = {
+    "overlays/ovl_Magic_Fire/", "overlays/ovl_Arrow_Fire/", "overlays/ovl_Arrow_Light/", "objects/object_ik/",
+    "objects/object_ma1/",      "objects/object_ps/",       "objects/object_gi_sword_1/",
+    "scenes/nonmq/ganontika_scene/",
+};
+
+static bool IsSharedFile(const std::string& path) {
+    for (const char* prefix : sGdfSharedPrefixes) {
+        if (path.rfind(prefix, 0) == 0) {
+            return !Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager()->HasFile(path);
+        }
+    }
+    return false;
+}
+
 // oot.o2r seen through a filter: only Ganondorf's files are listed, and it has no game version (it isn't a game
 // archive here, just a source of files), so the archive manager takes it next to mm.o2r
 class GanondorfArchive : public Ship::Archive {
@@ -122,7 +141,7 @@ class GanondorfArchive : public Ship::Archive {
         }
         size_t count = 0;
         for (auto& [hash, name] : *mInner->ListFiles()) {
-            if (IsGanondorfFile(name)) {
+            if (IsGanondorfFile(name) || IsSharedFile(name)) {
                 IndexFile(name);
                 count++;
             }

@@ -9407,6 +9407,9 @@ static void BossGanon_Player_DrawDinBall(PlayState* play, Vec3f* pos, f32 radius
     Vtx* vertices = ResourceMgr_LoadVtxByName(sGdfDinSphereVtx);
     s32 i;
 
+    if (vertices == NULL) {
+        return;
+    }
     for (i = 0; i < 36; i++) {
         vertices[sGdfDinVertices[i]].n.a = alpha;
     }
