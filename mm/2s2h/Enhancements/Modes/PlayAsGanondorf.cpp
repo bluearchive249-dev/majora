@@ -51,7 +51,6 @@ void BossGanon_Player_UpdateCapeShield(Actor* thisx, PlayState* play);
 s32 BossGanon_Player_TryBreakKick(Actor* thisx, PlayState* play);
 s32 BossGanon_Player_SuperArmored(void);
 s32 BossGanon_Player_IsHolding(void);
-s32 GanondorfSongs_IsOcarinaOut(void);
 
 // ovl_Ganon_Gdf: his Ganon form
 #define GANON2_PARAMS_PLAYER 0x10
@@ -663,7 +662,8 @@ static void UpdateGanon(PlayState* play, Player* player, Actor* dorf) {
     if (ganon == NULL) {
         bool canTransform = BossGanon_Player_CanAct(dorf) && !BossGanon_Player_IsHidden(dorf) && !sLevitating &&
                             (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) &&
-                            !(player->stateFlags1 & PLAYER_STATE1_800000) && !GanondorfSongs_IsOcarinaOut();
+                            !(player->stateFlags1 & PLAYER_STATE1_800000) &&
+                            !(player->stateFlags2 & PLAYER_STATE2_USING_OCARINA);
 
         if (!sWantGanon) {
             UpdateGanonMusic(play, false);
