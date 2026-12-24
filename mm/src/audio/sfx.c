@@ -128,6 +128,12 @@ void AudioSfx_PlaySfx(u16 sfxId, Vec3f* pos, u8 token, f32* freqScale, f32* volu
     SfxRequest* reqWrite;
     SfxRequest* reqRead;
 
+    // 2S2H "Play as Ganondorf": no such bank (his Ocarina of Time sounds and voice lines are numbered past Majora's
+    // Mask's seven banks, and played by his own mixer): never let one into the request queue
+    if (SFX_BANK_SHIFT(sfxId) >= ARRAY_COUNT(gSfxBankMuted)) {
+        return;
+    }
+
     if (!gSfxBankMuted[SFX_BANK_SHIFT(sfxId)]) {
         reqWrite = &sSfxRequests[sSfxRequestWriteIndex];
 

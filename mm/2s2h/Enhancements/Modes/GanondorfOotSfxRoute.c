@@ -72,3 +72,19 @@ void GdfSfx_StopByPosAndId(Vec3f* pos, u16 sfxId) {
         AudioSfx_StopByPosAndId(pos, gGdfOotSfxFallback[n]);
     }
 }
+
+// A sound at a place in the world (no actor): where that place is on screen now
+void GdfSfx_AtWorldPos(PlayState* play, Vec3f* worldPos, u32 duration, u16 sfxId) {
+    static Vec3f sProjected[4];
+    static s32 sNext = 0;
+    s32 continuous;
+
+    if (GdfSfx_Index(sfxId, &continuous) < 0) {
+        SoundSource_PlaySfxAtFixedWorldPos(play, worldPos, duration, sfxId);
+        return;
+    }
+    // (kept for as long as the sound might ask for it: a few slots in turn)
+    sNext = (sNext + 1) % ARRAY_COUNT(sProjected);
+    SkinMatrix_Vec3fMtxFMultXYZ(&play->viewProjectionMtxF, worldPos, &sProjected[sNext]);
+    GdfSfx_Route(sfxId, &sProjected[sNext], 1.0f, 1.0f);
+}

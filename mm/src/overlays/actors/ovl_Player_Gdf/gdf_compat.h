@@ -277,6 +277,10 @@ void GdfSfx_General(u16 sfxId, Vec3f* pos, u8 token, f32* freqScale, f32* volume
 void GdfSfx_AtPos(Vec3f* pos, u16 sfxId);
 void GdfSfx_Centered(u16 sfxId);
 void GdfSfx_StopByPosAndId(Vec3f* pos, u16 sfxId);
+void GdfSfx_AtWorldPos(PlayState* play, Vec3f* worldPos, u32 duration, u16 sfxId);
+#ifndef GDF_SFX_ROUTE
+#define SoundSource_PlaySfxAtFixedWorldPos GdfSfx_AtWorldPos
+#endif
 s32 GdfSfx_Route(u16 sfxId, Vec3f* pos, f32 freq, f32 volume);
 #include "gdf_oot_sfx.h"
 
