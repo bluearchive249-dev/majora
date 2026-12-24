@@ -19,6 +19,7 @@
 #include <cmath>
 #include <functional>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -98,7 +99,7 @@ struct SfxPlaying {
 };
 
 std::vector<uint8_t> sSeq;
-std::vector<SfxSample> sSamples;
+std::deque<SfxSample> sSamples; // (a deque: new samples never move the ones playing)
 std::map<std::string, int> sSampleIndex;
 SfxFont sFonts[2];
 std::map<uint16_t, SfxPlan> sPlans;
