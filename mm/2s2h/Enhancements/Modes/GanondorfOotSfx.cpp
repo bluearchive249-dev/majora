@@ -766,9 +766,18 @@ extern "C" s32 GanondorfOotSfx_Play(u16 ootId, Vec3f* pos, s32 continuous, f32 f
                 PlaceSound(p, pos, volume * GdfTune("sfx.oot_volume", 1.0f));
                 return true;
             }
-            if (p.frame < 1600) {
-                return true; // (the same sound from the same place within a twentieth of a second: once)
+            if (p.frame < 6400) {
+                return true; // (the same sound from the same place again within a fifth of a second: once)
             }
+        }
+    }
+    {
+        int same = 0;
+        for (const SfxPlaying& p : sPlaying) {
+            same += (!p.done && (p.id == ootId)) ? 1 : 0;
+        }
+        if (same >= 2) {
+            return true; // (two of the same sound at once at most: more only piles up into noise)
         }
     }
     const SfxPlan* plan = PlanFor(ootId);
@@ -811,76 +820,99 @@ extern "C" void GanondorfOotSfx_Frame(void) {
     }
 }
 
+// Advances one sound by one output frame; returns its sample (before placing)
+static float StepSound(SfxPlaying& p, double framesPerTick) {
+    int tick = (int)(p.frame / framesPerTick);
+
+    // Its notes as they come
+    while ((p.nextNote < p.plan->notes.size()) && (p.plan->notes[p.nextNote].start <= tick)) {
+        const SfxNote& n = p.plan->notes[p.nextNote++];
+
+        if ((n.sound.sample < 0) || (n.sound.sample >= (int)sSamples.size())) {
+            continue;
+        }
+        SfxVoice v;
+        v.sample = &sSamples[n.sound.sample];
+        v.step = n.sound.tuning * n.ratio * p.freq;
+        v.gain = n.gain;
+        v.endFrame = (n.length > 0) ? p.frame + (int64_t)(n.length * framesPerTick) : -1;
+        // (a looping sample with no length of its own: half a second)
+        if ((v.endFrame < 0) && v.sample->loops) {
+            v.endFrame = p.frame + (int64_t)(GDF_SFX_OUTPUT_RATE / 2);
+        }
+        p.voices.push_back(v);
+    }
+    float mix = 0.0f;
+    for (SfxVoice& v : p.voices) {
+        if (v.sample == nullptr) {
+            continue;
+        }
+        const std::vector<int16_t>& pcm = v.sample->pcm;
+
+        if (v.sample->loops && (v.pos >= v.sample->loopEnd)) {
+            v.pos -= (v.sample->loopEnd - v.sample->loopStart);
+        }
+        size_t a = (size_t)v.pos;
+        if (a + 1 >= pcm.size()) {
+            v.sample = nullptr;
+            continue;
+        }
+        // Its note over: a short fade (as its envelope's release)
+        if ((v.endFrame >= 0) && (p.frame >= v.endFrame)) {
+            v.release -= 1.0f / 640.0f;
+            if (v.release <= 0.0f) {
+                v.sample = nullptr;
+                continue;
+            }
+        }
+        // ...and a short fade in, so a note never starts with a click
+        float attack = (v.pos < 64.0) ? (float)(v.pos / 64.0) : 1.0f;
+        float frac = (float)(v.pos - (double)a);
+        mix += (pcm[a] + (pcm[a + 1] - pcm[a]) * frac) * v.gain * v.release * attack;
+        v.pos += v.step;
+    }
+    p.frame++;
+    return mix;
+}
+
 extern "C" void GanondorfOotSfx_Mix(s16* buf, u32 frames) {
     std::lock_guard<std::mutex> lock(sMutex);
 
     if (!sLoaded || sPlaying.empty()) {
         return;
     }
+    // The game's own volume settings apply; his sounds sit under the game's, as its own sound effects do (they're
+    // played at full scale here, where the game mixes its many voices at a fraction each)
     float volume = CVarGetFloat("gSettings.Audio.MasterVolume", 1.0f) *
-                   CVarGetFloat("gSettings.Audio.SoundEffectsVolume", 1.0f) * 0.8f;
+                   CVarGetFloat("gSettings.Audio.SoundEffectsVolume", 1.0f) * 0.3f;
     const double framesPerTick = GDF_SFX_OUTPUT_RATE / GDF_SFX_TICKS_PER_SEC;
+    const float limit = 20000.0f;
+
+    for (u32 i = 0; i < frames; i++) {
+        float left = 0.0f;
+        float right = 0.0f;
+
+        for (SfxPlaying& p : sPlaying) {
+            if (p.done) {
+                continue;
+            }
+            float s = StepSound(p, framesPerTick) * volume;
+            left += s * p.gainL;
+            right += s * p.gainR;
+        }
+        // Never past full scale: a soft limit on all of his sounds together, then into the game's mix
+        left = limit * tanhf(left / limit);
+        right = limit * tanhf(right / limit);
+        buf[2 * i] = Clamp16(buf[2 * i] + (int32_t)left);
+        buf[2 * i + 1] = Clamp16(buf[2 * i + 1] + (int32_t)right);
+    }
 
     for (SfxPlaying& p : sPlaying) {
         if (p.done) {
             continue;
         }
-        for (u32 i = 0; i < frames; i++) {
-            int tick = (int)(p.frame / framesPerTick);
-
-            // Its notes as they come
-            while ((p.nextNote < p.plan->notes.size()) && (p.plan->notes[p.nextNote].start <= tick)) {
-                const SfxNote& n = p.plan->notes[p.nextNote++];
-
-                if ((n.sound.sample < 0) || (n.sound.sample >= (int)sSamples.size())) {
-                    continue;
-                }
-                SfxVoice v;
-                v.sample = &sSamples[n.sound.sample];
-                v.step = n.sound.tuning * n.ratio * p.freq;
-                v.gain = n.gain;
-                v.endFrame = (n.length > 0) ? p.frame + (int64_t)(n.length * framesPerTick) : -1;
-                // (a looping sample with no length of its own: half a second)
-                if ((v.endFrame < 0) && v.sample->loops) {
-                    v.endFrame = p.frame + (int64_t)(GDF_SFX_OUTPUT_RATE / 2);
-                }
-                p.voices.push_back(v);
-            }
-            float mix = 0.0f;
-            for (SfxVoice& v : p.voices) {
-                if (v.sample == nullptr) {
-                    continue;
-                }
-                const std::vector<int16_t>& pcm = v.sample->pcm;
-                size_t a = (size_t)v.pos;
-
-                if (v.sample->loops && (v.pos >= v.sample->loopEnd)) {
-                    v.pos -= (v.sample->loopEnd - v.sample->loopStart);
-                    a = (size_t)v.pos;
-                }
-                if (a + 1 >= pcm.size()) {
-                    v.sample = nullptr;
-                    continue;
-                }
-                // Its note over: a short fade
-                if ((v.endFrame >= 0) && (p.frame >= v.endFrame)) {
-                    v.release -= 1.0f / 640.0f;
-                    if (v.release <= 0.0f) {
-                        v.sample = nullptr;
-                        continue;
-                    }
-                }
-                float frac = (float)(v.pos - (double)a);
-                mix += (pcm[a] + (pcm[a + 1] - pcm[a]) * frac) * v.gain * v.release;
-                v.pos += v.step;
-            }
-            mix *= volume;
-            buf[2 * i] = Clamp16(buf[2 * i] + (int32_t)(mix * p.gainL));
-            buf[2 * i + 1] = Clamp16(buf[2 * i + 1] + (int32_t)(mix * p.gainR));
-            p.frame++;
-        }
-        // Done: its notes all played out. A continuous one starts over while it's asked for; one that plays once
-        // is cut off at its longest
+        // Done: its notes all played out. A continuous one starts over while it's asked for; one that plays once is
+        // cut off at its longest
         bool sounding = false;
         for (const SfxVoice& v : p.voices) {
             sounding = sounding || (v.sample != nullptr);
