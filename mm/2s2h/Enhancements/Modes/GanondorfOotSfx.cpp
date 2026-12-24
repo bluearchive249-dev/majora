@@ -35,7 +35,7 @@ namespace {
 #define GDF_SFX_OUTPUT_RATE 32000.0f
 #define GDF_SFX_TICKS_PER_SEC 96.0f // the sequence's tempo, 120 beats a minute of 48 ticks
 #define GDF_SFX_MAX_PLAYING 16
-#define GDF_SFX_MAX_ONESHOT_TICKS 480 // a sound that plays once is cut off after 5 seconds at most
+#define GDF_SFX_MAX_ONESHOT_TICKS 288 // a sound that plays once is cut off after 3 seconds at most
 
 struct SfxSample {
     std::vector<int16_t> pcm;
@@ -67,6 +67,9 @@ struct SfxNote {
     int start = 0;      // ticks
     int length = 0;     // ticks (0: as long as the sample)
     float gain = 1.0f;
+    int layer = 0;       // which of the script's layers plays it
+    bool tie = false;    // legato: the layer's sounding note goes on at this pitch instead of a new one starting
+    int glideTicks = 0;  // portamento: how long it slides there
 };
 
 struct SfxPlan {
@@ -81,6 +84,10 @@ struct SfxVoice {
     int64_t endFrame = -1; // output frame where its note ends (-1: the sample's end)
     float gain = 1.0f;
     float release = 1.0f;
+    int layer = 0;
+    double targetStep = 0.0; // sliding to this (portamento)
+    double stepPerFrame = 0.0;
+    float targetGain = 1.0f;
 };
 
 struct SfxPlaying {
@@ -359,11 +366,21 @@ bool ParseFont(const std::vector<char>& file, SfxFont& font, size_t drumsAt) {
 
 // ---- The sound effect sequence --------------------------------------------------------------------------------------
 
+uint8_t SeqU8(size_t o);
 uint16_t SeqU16(size_t o) {
-    return (o + 1 < sSeq.size()) ? (uint16_t)((sSeq[o] << 8) | sSeq[o + 1]) : 0;
+    return (o + 1 < sSeq.size()) ? (uint16_t)((SeqU8(o) << 8) | SeqU8(o + 1)) : 0;
 }
 
+// A sound's script writes into itself (a voice line's note: the sound's index less a base, picked by its own little
+// program): those bytes, as it writes them, are kept here while its plan is made
+std::map<size_t, uint8_t> sPatch;
+
 uint8_t SeqU8(size_t o) {
+    auto it = sPatch.find(o);
+
+    if (it != sPatch.end()) {
+        return it->second;
+    }
     return (o < sSeq.size()) ? sSeq[o] : 0xFF;
 }
 
@@ -484,7 +501,11 @@ SfxFontSound SoundFor(int font, int instr, int note) {
 }
 
 // Follows one layer: its instrument and transposition, and its notes with their timing
-void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool largeNotes, float chanGain, SfxPlan& plan) {
+void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool largeNotes, float chanGain, SfxPlan& plan,
+               int layer) {
+    bool legato = false;
+    bool sounding = false;
+    int glide = 0;
     int t = start;
     int delay = 0;
     int velocity = 127;
@@ -525,8 +546,12 @@ void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool lar
             n.start = t;
             n.length = (gate > 0) ? (delay * gate) / 256 : delay;
             n.gain = chanGain * (velocity & 0x7F) / 127.0f;
+            n.layer = layer;
+            n.tie = legato && sounding;
+            n.glideTicks = n.tie ? glide : 0;
             if (n.sound.sample != -1) {
                 plan.notes.push_back(n);
+                sounding = true;
             }
             t += delay;
             plan.length = std::max(plan.length, t);
@@ -548,9 +573,21 @@ void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool lar
             case 0xC6: // instr
                 instr = SeqU8(o++);
                 break;
-            case 0xC7: // portamento
+            case 0xC7: { // portamento: mode, target, time
+                uint8_t mode = SeqU8(o);
                 o += 2;
-                ReadVar(o);
+                glide = (mode & 0x80) ? SeqU8(o++) : ReadVar(o);
+                legato = true; // (its notes slide into each other)
+                break;
+            }
+            case 0xC4: // legato
+                legato = true;
+                break;
+            case 0xC5: // nolegato
+                legato = false;
+                break;
+            case 0xC8: // noportamento
+                glide = 0;
                 break;
             case 0xC9: case 0xCA: case 0xCD: case 0xCE: case 0xCF:
                 o++;
@@ -558,7 +595,7 @@ void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool lar
             case 0xCB: // env
                 o += 3;
                 break;
-            case 0xC4: case 0xC5: case 0xC8: case 0xCC:
+            case 0xCC:
                 break;
             case 0xF8: // loop
                 loopCount = SeqU8(o++);
@@ -579,12 +616,10 @@ void ReadLayer(size_t o, int start, int font, int instr, int transpose, bool lar
                 stack.push_back(o + 2);
                 o = SeqU16(o);
                 break;
-            case 0xF2: case 0xF3: // rbltz, rbeqz: not taken
-                o++;
-                break;
-            case 0xF5: case 0xF9: case 0xFA: // bgez, bltz, beqz: not taken
-                o += 2;
-                break;
+            case 0xF2: case 0xF3: case 0xF5: case 0xF9: case 0xFA:
+                // A branch on what the game tells the sound (still asked for, and the like): its notes so far are the
+                // sound (one asked for every frame starts over from the top)
+                return;
             case 0xFF: // end
                 if (stack.empty()) {
                     return;
@@ -613,9 +648,12 @@ SfxPlan MakePlan(uint16_t id) {
     int t = 0;
     std::vector<size_t> stack;
 
+    int q = 0; // the script's working value
+
     if ((script <= 0) || ((size_t)script >= sSeq.size())) {
         return plan;
     }
+    sPatch.clear();
     size_t o = (size_t)script;
     for (int steps = 0; steps < 64; steps++) {
         uint8_t c = SeqU8(o);
@@ -627,12 +665,30 @@ SfxPlan MakePlan(uint16_t id) {
         if (c <= 0x0F) {
             t += c; // cdelay
         } else if ((c >= 0x88) && (c <= 0x8B)) {
-            ReadLayer(SeqU16(o + 1), t, font, instr, transpose, largeNotes, gain, plan);
+            ReadLayer(SeqU16(o + 1), t, font, instr, transpose, largeNotes, gain, plan, c & 3);
         } else if ((c >= 0x78) && (c <= 0x7B)) {
             int16_t rel = (int16_t)SeqU16(o + 1);
-            ReadLayer(o + 3 + rel, t, font, instr, transpose, largeNotes, gain, plan);
+            ReadLayer(o + 3 + rel, t, font, instr, transpose, largeNotes, gain, plan, c & 3);
         } else {
+            if ((c >= 0x60) && (c <= 0x6F)) {
+                q = id & 0xFF; // (the game passes the sound's index in)
+            }
             switch (c) {
+                case 0xC8: // sub
+                    q -= SeqU8(o + 1);
+                    break;
+                case 0xC9: // and
+                    q &= SeqU8(o + 1);
+                    break;
+                case 0xCC: // ldi
+                    q = SeqU8(o + 1);
+                    break;
+                case 0xC7: // stseq: writes into its own script
+                    sPatch[SeqU16(o + 2)] = (uint8_t)(q + SeqU8(o + 1));
+                    break;
+                case 0xCB: // ldseq
+                    q = SeqU8(SeqU16(o + 1));
+                    break;
                 case 0xC1:
                     instr = SeqU8(o + 1);
                     break;
@@ -682,6 +738,7 @@ SfxPlan MakePlan(uint16_t id) {
         }
         o += len;
     }
+    sPatch.clear();
     return plan;
 }
 
@@ -832,11 +889,38 @@ static float StepSound(SfxPlaying& p, double framesPerTick) {
         if ((n.sound.sample < 0) || (n.sound.sample >= (int)sSamples.size())) {
             continue;
         }
+        double step = n.sound.tuning * n.ratio * p.freq;
+        int64_t end = (n.length > 0) ? p.frame + (int64_t)(n.length * framesPerTick) : -1;
+
+        // Legato: the layer's note goes on (sliding to the new pitch, portamento), no new one
+        if (n.tie) {
+            SfxVoice* held = nullptr;
+            for (SfxVoice& v : p.voices) {
+                if ((v.sample != nullptr) && (v.layer == n.layer) && (v.sample == &sSamples[n.sound.sample])) {
+                    held = &v;
+                }
+            }
+            if (held != nullptr) {
+                int64_t frames = (int64_t)(n.glideTicks * framesPerTick);
+                held->targetStep = step;
+                held->stepPerFrame = (frames > 0) ? (step - held->step) / frames : 0.0;
+                if (frames <= 0) {
+                    held->step = step;
+                }
+                held->targetGain = n.gain;
+                held->endFrame = end;
+                held->release = 1.0f;
+                continue;
+            }
+        }
         SfxVoice v;
         v.sample = &sSamples[n.sound.sample];
-        v.step = n.sound.tuning * n.ratio * p.freq;
+        v.step = step;
+        v.targetStep = step;
         v.gain = n.gain;
-        v.endFrame = (n.length > 0) ? p.frame + (int64_t)(n.length * framesPerTick) : -1;
+        v.targetGain = n.gain;
+        v.layer = n.layer;
+        v.endFrame = end;
         // (a looping sample with no length of its own: half a second)
         if ((v.endFrame < 0) && v.sample->loops) {
             v.endFrame = p.frame + (int64_t)(GDF_SFX_OUTPUT_RATE / 2);
@@ -871,6 +955,15 @@ static float StepSound(SfxPlaying& p, double framesPerTick) {
         float frac = (float)(v.pos - (double)a);
         mix += (pcm[a] + (pcm[a + 1] - pcm[a]) * frac) * v.gain * v.release * attack;
         v.pos += v.step;
+        // (a slide in progress; a tied note's loudness eased in)
+        if (v.stepPerFrame != 0.0) {
+            v.step += v.stepPerFrame;
+            if (((v.stepPerFrame > 0.0) && (v.step >= v.targetStep)) || ((v.stepPerFrame < 0.0) && (v.step <= v.targetStep))) {
+                v.step = v.targetStep;
+                v.stepPerFrame = 0.0;
+            }
+        }
+        v.gain += (v.targetGain - v.gain) * 0.002f;
     }
     p.frame++;
     return mix;
